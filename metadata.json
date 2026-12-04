@@ -1,0 +1,6 @@
+{
+  "name": "ViaReal 3D — Simulador de Regras e Sinais de Trânsito",
+  "description": "Jogo realista em 3D que avalia o cumprimento das regras de trânsito, semáforos, passadeiras e sinalização rodoviária em tempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
