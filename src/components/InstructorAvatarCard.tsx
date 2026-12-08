@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDown,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   EyeOff,
+  History,
   Navigation,
   Volume2,
   VolumeX,
@@ -26,8 +28,7 @@ interface InstructorAvatarCardProps {
   voiceError?: string | null;
   defensiveRating?: { label: string; normalized: number } | null;
   stopText?: 'STOP' | 'PARE';
-  showTether?: boolean;
-  dropdownSide?: 'right' | 'left';
+  mobileCompact?: boolean;
   onToggleVoice: () => void;
   onHide: () => void;
 }
@@ -47,19 +48,17 @@ export const InstructorAvatarCard: React.FC<InstructorAvatarCardProps> = ({
   voiceError = null,
   defensiveRating = null,
   stopText = 'STOP',
-  showTether = true,
-  dropdownSide = 'right',
+  mobileCompact = false,
   onToggleVoice,
   onHide,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const [userScrolledUp, setUserScrolledUp] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
-  const scrollFeedRef = useRef<HTMLDivElement | null>(null);
-  const latestItemRef = useRef<HTMLDivElement | null>(null);
-
-  // Chronological order (oldest -> newest at bottom) so each new instruction smoothly rises UP from below!
-  const chronologicalEntries: InstructorTranscriptEntry[] = React.useMemo(() => {
+  // Newest-first entries for clean on-demand history drawer, plus active entry for main Co-Pilot view
+  const chronologicalEntries: InstructorTranscriptEntry[] = useMemo(() => {
     if (history.length > 0) {
       return [...history].reverse();
     }
@@ -69,125 +68,77 @@ export const InstructorAvatarCard: React.FC<InstructorAvatarCardProps> = ({
     return [];
   }, [history, message]);
 
-  const latestId = message?.id ?? (history[0]?.id ?? null);
+  const activeEntry: InstructorTranscriptEntry | null = useMemo(() => {
+    if (chronologicalEntries.length > 0) {
+      return chronologicalEntries[chronologicalEntries.length - 1];
+    }
+    return null;
+  }, [chronologicalEntries]);
 
-  // Smoothly scroll upward to reveal every new complete instruction in real time unless user manually scrolled up
-  useEffect(() => {
-    const feed = scrollFeedRef.current;
-    if (!feed || userScrolledUp) return;
+  const previousEntries = useMemo(() => {
+    if (chronologicalEntries.length <= 1) return [];
+    return chronologicalEntries.slice(0, -1).reverse().slice(0, 8);
+  }, [chronologicalEntries]);
 
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const mood = activeEntry?.mood ?? message?.mood ?? 'guide';
 
-    // Wait 1 frame so the newly mounted full-height item is measured cleanly before smooth scrolling
-    const raf = window.requestAnimationFrame(() => {
-      feed.scrollTo({
-        top: feed.scrollHeight,
-        behavior: prefersReduced ? 'auto' : 'smooth',
-      });
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [latestId, chronologicalEntries.length, userScrolledUp]);
-
-  const handleFeedScroll = () => {
-    const feed = scrollFeedRef.current;
-    if (!feed) return;
-    const distanceFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-    setUserScrolledUp(distanceFromBottom > 28);
-  };
-
-  const jumpToLatest = () => {
-    setUserScrolledUp(false);
-    const feed = scrollFeedRef.current;
-    if (!feed) return;
-    feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
-  };
-
-  const mood = message?.mood ?? 'guide';
-  const idleRingClass =
+  const accentHairline =
     mood === 'urgent'
-      ? 'border-rose-400/80'
+      ? 'linear-gradient(90deg, rgba(251,113,133,0.95) 0%, rgba(251,113,133,0.28) 55%, transparent 100%)'
       : mood === 'warning'
-        ? 'border-amber-400/75'
-        : mood === 'praise'
-          ? 'border-emerald-400/70'
-          : 'border-white/35';
+        ? 'linear-gradient(90deg, rgba(251,191,36,0.95) 0%, rgba(251,191,36,0.28) 55%, transparent 100%)'
+        : mood === 'praise' || isSpeaking
+          ? 'linear-gradient(90deg, rgba(52,211,153,0.95) 0%, rgba(52,211,153,0.28) 55%, transparent 100%)'
+          : 'linear-gradient(90deg, rgba(56,189,248,0.92) 0%, rgba(56,189,248,0.24) 55%, transparent 100%)';
 
-  const topHairlineGradient =
+  const moodTextClass =
     mood === 'urgent'
-      ? 'linear-gradient(90deg, rgba(251,113,133,0.92), rgba(251,113,133,0.22), transparent)'
+      ? 'text-rose-300'
       : mood === 'warning'
-        ? 'linear-gradient(90deg, rgba(251,191,36,0.92), rgba(251,191,36,0.22), transparent)'
+        ? 'text-amber-300'
         : mood === 'praise'
-          ? 'linear-gradient(90deg, rgba(52,211,153,0.92), rgba(52,211,153,0.22), transparent)'
-          : 'linear-gradient(90deg, rgba(56,189,248,0.88), rgba(56,189,248,0.2), transparent)';
+          ? 'text-emerald-300'
+          : 'text-sky-300';
 
-  const liveHintColor =
-    mood === 'urgent'
-      ? 'text-rose-200'
+  const avatarRingClass = isSpeaking
+    ? 'ring-2 ring-emerald-400/85'
+    : mood === 'urgent'
+      ? 'ring-1 ring-rose-400/75'
       : mood === 'warning'
-        ? 'text-amber-200'
+        ? 'ring-1 ring-amber-400/70'
         : mood === 'praise'
-          ? 'text-emerald-200'
-          : 'text-sky-200';
+          ? 'ring-1 ring-emerald-400/65'
+          : 'ring-1 ring-white/20';
 
-  const sideAnchorClass =
-    dropdownSide === 'left'
-      ? 'right-[calc(100%+10px)] items-end'
-      : 'left-[calc(100%+10px)] items-start';
+  const ratingColorClass = !defensiveRating
+    ? 'text-slate-400'
+    : defensiveRating.normalized >= 0.72
+      ? 'text-emerald-300'
+      : defensiveRating.normalized >= 0.45
+        ? 'text-amber-300'
+        : 'text-rose-300';
 
-  const tetherColor = isSpeaking ? 'rgba(52, 211, 153, 0.92)' : 'rgba(226, 232, 240, 0.62)';
+  const liveText =
+    activeEntry?.text ??
+    'Arranca suavemente pela faixa da direita para receber orientações em tempo real do Código de Estrada.';
 
-  return (
-    <aside
-      aria-label="Instrutor Carlos"
-      className="relative flex flex-col items-center pointer-events-none select-none"
-    >
-      {/* Centered circular instructor avatar + always-visible scrollable transparent instruction stream */}
-      <div className="relative flex items-start justify-center">
-        {/* Avatar button (clicking jumps to latest instruction) */}
-        <button
-          type="button"
-          onClick={jumpToLatest}
-          title="Instrutor Carlos · Ir para a orientação atual"
-          className="pointer-events-auto group relative w-12 h-12 sm:w-13 sm:h-13 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
-        >
-          {/* Expanding green acoustic ripple waves while speaking */}
-          {isSpeaking && (
-            <>
-              <span
-                aria-hidden="true"
-                className="instructor-speak-ripple absolute -inset-1 rounded-full border-2 border-emerald-400/75 pointer-events-none"
-              />
-              <span
-                aria-hidden="true"
-                className="instructor-speak-ripple-delayed absolute -inset-1 rounded-full border-2 border-emerald-300/60 pointer-events-none"
-              />
-            </>
-          )}
+  // MOBILE-NATIVE DOCKED BANNER
+  if (mobileCompact) {
+    return (
+      <aside
+        aria-label="Instrutor Carlos"
+        className="w-full pointer-events-auto select-none rounded-xl border border-white/12 shadow-[0_10px_28px_rgba(0,0,0,0.42)] backdrop-blur-xl overflow-hidden"
+        style={{ backgroundColor: 'rgba(9, 14, 24, 0.86)' }}
+      >
+        <div
+          aria-hidden="true"
+          className="h-[1.5px] w-full"
+          style={{ backgroundImage: accentHairline }}
+        />
 
-          {/* Animated spinning emerald border when speaking */}
-          {isSpeaking && (
-            <span
-              aria-hidden="true"
-              className="instructor-speak-spin absolute -inset-[3px] rounded-full pointer-events-none"
-              style={{
-                background:
-                  'conic-gradient(from 0deg, #10b981 0deg, #6ee7b7 75deg, rgba(16,185,129,0.18) 150deg, #34d399 240deg, #10b981 360deg)',
-                boxShadow: '0 0 16px rgba(16, 185, 129, 0.5)',
-              }}
-            />
-          )}
-
-          {/* Avatar portrait core */}
-          <span
-            className={`relative z-10 w-12 h-12 sm:w-13 sm:h-13 rounded-full overflow-hidden border-2 bg-[#111827] shadow-xl flex items-center justify-center transition-colors duration-200 ${
-              isSpeaking
-                ? 'border-emerald-400'
-                : `${idleRingClass} group-hover:border-sky-300`
-            }`}
-          >
+        <div className="flex items-center gap-2.5 px-2.5 py-1.5">
+          {/* Compact 36px Avatar */}
+          <div className={`relative w-9 h-9 rounded-xl shrink-0 overflow-hidden bg-slate-900 ${avatarRingClass}`}>
             {!imgFailed ? (
               <img
                 src={INSTRUCTOR_AVATAR_URL}
@@ -197,248 +148,314 @@ export const InstructorAvatarCard: React.FC<InstructorAvatarCardProps> = ({
                 className="w-full h-full object-cover object-top"
               />
             ) : (
-              <span className="font-display text-xs font-bold text-sky-300">IC</span>
+              <span className="w-full h-full flex items-center justify-center font-display text-[10px] font-bold text-sky-300">
+                IC
+              </span>
             )}
-          </span>
+            {isSpeaking && (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-0.5 right-0.5 flex items-end gap-[1.5px] px-1 py-0.5 rounded bg-slate-950/85"
+              >
+                <span className="w-[2px] h-2 bg-emerald-400 rounded-full instructor-eq-bar-1" />
+                <span className="w-[2px] h-2.5 bg-emerald-300 rounded-full instructor-eq-bar-2" />
+                <span className="w-[2px] h-1.5 bg-emerald-400 rounded-full instructor-eq-bar-3" />
+              </span>
+            )}
+          </div>
 
-          {/* Compact referenced road sign miniature on bottom-left rim of the avatar */}
-          {message?.signType && (
-            <span
-              aria-hidden="true"
-              className="absolute -bottom-1 -left-1 z-20 p-0.5 rounded-full bg-[#0b0f17]/90 border border-white/25 shadow-md"
+          <button
+            type="button"
+            onClick={() => setMobileExpanded((v) => !v)}
+            className="flex-1 min-w-0 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-1.5 text-[10px] leading-none mb-0.5">
+              <span className="font-semibold text-white shrink-0">Instrutor</span>
+              <span className="text-white/30">·</span>
+              <span className={`font-medium truncate ${isSpeaking ? 'text-emerald-300' : moodTextClass}`}>
+                {activeEntry?.actionHint ?? (isSpeaking ? 'A falar' : 'Em tempo real')}
+              </span>
+            </div>
+            <p className="text-[11.5px] leading-snug text-slate-100 line-clamp-2 break-words">
+              {liveText}
+            </p>
+          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {activeEntry?.signType && (
+              <TrafficSignIcon type={activeEntry.signType} size={22} stopText={stopText} />
+            )}
+            <button
+              type="button"
+              onClick={onToggleVoice}
+              aria-label={voiceEnabled ? 'Silenciar voz' : 'Ativar voz'}
+              className={`p-1.5 rounded-lg cursor-pointer transition-colors ${
+                voiceEnabled ? 'text-emerald-300 bg-white/8' : 'text-slate-400 bg-white/5'
+              }`}
             >
-              <TrafficSignIcon type={message.signType} size={17} stopText={stopText} />
+              {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileExpanded((v) => !v)}
+              aria-label={mobileExpanded ? 'Recolher histórico' : 'Ver histórico do instrutor'}
+              className="p-1.5 rounded-lg bg-white/5 text-slate-300 cursor-pointer"
+            >
+              {mobileExpanded ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {mobileExpanded && (
+          <div className="border-t border-white/10 px-3 py-2 max-h-[150px] overflow-y-auto space-y-2 bg-slate-950/70">
+            {chronologicalEntries.slice(-6).reverse().map((entry) => (
+              <div key={entry.id} className="text-[11px] leading-snug text-slate-200">
+                <span className="font-mono-num text-[10px] text-slate-400 mr-1.5">
+                  {formatElapsed(entry.spokenAtSec)}
+                </span>
+                <span>{entry.text}</span>
+              </div>
+            ))}
+            <div className="pt-1 border-t border-white/8 flex justify-end">
+              <button
+                type="button"
+                onClick={onHide}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10.5px] text-slate-400 hover:text-white cursor-pointer"
+              >
+                <EyeOff className="w-3 h-3" />
+                Ocultar instrutor
+              </button>
+            </div>
+          </div>
+        )}
+      </aside>
+    );
+  }
+
+  // DESKTOP MODERN CO-PILOT HUD CARD (Docked cleanly off the road — zero nested cards, zero pills, zero duplicate labels)
+  return (
+    <aside
+      aria-label="Instrutor Carlos"
+      className="w-full pointer-events-auto select-none rounded-2xl border border-white/12 shadow-[0_14px_38px_rgba(0,0,0,0.44)] backdrop-blur-xl overflow-hidden transition-all duration-200"
+      style={{
+        background:
+          'linear-gradient(160deg, rgba(9, 14, 24, 0.86) 0%, rgba(12, 18, 30, 0.78) 100%)',
+      }}
+    >
+      {/* Razor-thin semantic accent hairline along top edge */}
+      <div
+        aria-hidden="true"
+        className="h-[1.5px] w-full transition-all duration-300"
+        style={{ backgroundImage: accentHairline }}
+      />
+
+      {/* Sleek Co-Pilot Header */}
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5">
+        {/* Modern Rounded-XL Portrait with subtle audio equalizer when speaking */}
+        <div
+          className={`relative shrink-0 overflow-hidden bg-slate-900 transition-all duration-200 ${
+            collapsed ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl'
+          } ${avatarRingClass}`}
+        >
+          {!imgFailed ? (
+            <img
+              src={INSTRUCTOR_AVATAR_URL}
+              alt="Instrutor Carlos"
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover object-top"
+            />
+          ) : (
+            <span className="w-full h-full flex items-center justify-center font-display text-[11px] font-bold text-sky-300">
+              IC
             </span>
           )}
-        </button>
-
-        {/* ALWAYS-VISIBLE SCROLLABLE TRANSPARENT INSTRUCTION CARD (Each instruction 100% visible, rises smoothly upward) */}
-        <div className={`absolute top-0 flex flex-col ${sideAnchorClass}`}>
-          <div
-            role="region"
-            aria-label="Instruções em tempo real do Instrutor Carlos"
-            className="pointer-events-auto relative w-[min(395px,72vw)] sm:w-[430px] rounded-xl border border-white/18 shadow-[0_10px_30px_rgba(0,0,0,0.32)] backdrop-blur-[6px] overflow-hidden transition-colors duration-200"
-            style={{
-              background:
-                'linear-gradient(155deg, rgba(8, 13, 24, 0.46) 0%, rgba(11, 17, 30, 0.34) 100%)',
-            }}
-          >
-            {/* 1.5px semantic mood accent hairline along top edge */}
-            <div
+          {isSpeaking && (
+            <span
               aria-hidden="true"
-              className="h-[1.5px] w-full"
-              style={{ backgroundImage: topHairlineGradient }}
-            />
+              className="absolute bottom-0.5 right-0.5 flex items-end gap-[1.5px] px-1 py-[2px] rounded bg-slate-950/85"
+            >
+              <span className="w-[2px] h-2 bg-emerald-400 rounded-full instructor-eq-bar-1" />
+              <span className="w-[2px] h-2.5 bg-emerald-300 rounded-full instructor-eq-bar-2" />
+              <span className="w-[2px] h-1.5 bg-emerald-400 rounded-full instructor-eq-bar-3" />
+            </span>
+          )}
+        </div>
 
-            {/* Compact single-row header: Instructor name · Live synchronized road status + Voice & Hide controls */}
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-white/10">
-              <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-none [text-shadow:0_1px_3px_rgba(0,0,0,0.92)]">
-                <span className="font-semibold text-white whitespace-nowrap shrink-0">
-                  Instrutor Carlos
-                </span>
-                <span aria-hidden="true" className="text-white/40 shrink-0">
+        {/* Identity + clean unboxed inline rating/status */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[12.5px] font-semibold text-white tracking-tight whitespace-nowrap">
+              Instrutor Carlos
+            </span>
+            {defensiveRating && !collapsed && (
+              <>
+                <span aria-hidden="true" className="text-white/25 text-[11px]">
                   ·
                 </span>
                 <span
-                  className={`font-medium tabular-nums truncate ${
-                    isSpeaking ? 'text-emerald-300' : liveHintColor
-                  }`}
-                  title={message?.actionHint ?? 'Acompanhamento em tempo real'}
+                  title={`Avaliação defensiva: ${defensiveRating.label}`}
+                  className={`text-[11px] font-medium truncate ${ratingColorClass}`}
                 >
-                  {message?.actionHint ?? 'Acompanhamento em tempo real'}
+                  {defensiveRating.label}
                 </span>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0">
-                {defensiveRating && (
-                  <span
-                    title={`Avaliação defensiva em tempo real: ${defensiveRating.label}`}
-                    className={`hidden sm:inline text-[10px] font-semibold whitespace-nowrap px-1.5 py-0.5 rounded bg-slate-950/55 border ${
-                      defensiveRating.normalized >= 0.72
-                        ? 'text-emerald-300 border-emerald-400/35'
-                        : defensiveRating.normalized >= 0.45
-                          ? 'text-amber-200 border-amber-400/35'
-                          : 'text-rose-200 border-rose-400/40'
-                    }`}
-                  >
-                    {defensiveRating.label}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={onToggleVoice}
-                  title={voiceEnabled ? 'Silenciar voz' : 'Ativar voz'}
-                  aria-label={voiceEnabled ? 'Silenciar voz do instrutor' : 'Ativar voz do instrutor'}
-                  className={`p-1 rounded-md transition-colors cursor-pointer ${
-                    voiceEnabled
-                      ? 'text-emerald-300 hover:bg-white/12'
-                      : 'text-slate-300/75 hover:text-white hover:bg-white/12'
-                  }`}
-                >
-                  {voiceEnabled ? (
-                    <Volume2 className="w-3.5 h-3.5" />
-                  ) : (
-                    <VolumeX className="w-3.5 h-3.5" />
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onHide}
-                  title="Ocultar instrutor"
-                  aria-label="Ocultar instrutor"
-                  className="p-1 rounded-md text-slate-300/80 hover:text-white hover:bg-white/12 transition-colors cursor-pointer"
-                >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Subtle voice fallback notice if active */}
-            {voiceError && voiceEnabled && (
-              <div className="px-3 py-1 bg-amber-500/14 border-b border-amber-400/20 text-[10.5px] text-amber-100 leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                {voiceError}
-              </div>
-            )}
-
-            {/* Scrollable Transparent Rising Instruction Feed (Every instruction 100% fully visible, never clipped) */}
-            <div
-              ref={scrollFeedRef}
-              onScroll={handleFeedScroll}
-              aria-live="polite"
-              className="relative h-[138px] sm:h-[154px] overflow-y-auto overscroll-contain px-3 py-2 space-y-2.5 select-text scroll-smooth"
-            >
-              {chronologicalEntries.length === 0 ? (
-                <p className="text-[12.5px] leading-relaxed font-medium text-white/95 [text-shadow:0_1px_4px_rgba(0,0,0,0.92)]">
-                  Instrutor Carlos pronto. Arranca suavemente pela faixa da direita para receber
-                  orientações em tempo real baseadas no Código de Estrada.
-                </p>
-              ) : (
-                chronologicalEntries.map((entry, idx) => {
-                  const isLatest = idx === chronologicalEntries.length - 1;
-                  const entryActionColor =
-                    entry.mood === 'praise'
-                      ? 'text-emerald-200'
-                      : entry.mood === 'urgent'
-                        ? 'text-rose-200'
-                        : entry.mood === 'warning'
-                          ? 'text-amber-200'
-                          : 'text-sky-200';
-
-                  return (
-                    <div
-                      key={entry.id}
-                      ref={isLatest ? latestItemRef : undefined}
-                      className={`rounded-lg px-2.5 py-2 transition-opacity duration-300 ${
-                        isLatest
-                          ? 'instructor-rise-in bg-slate-950/38 border border-white/14 opacity-100'
-                          : 'bg-transparent border border-transparent opacity-68 hover:opacity-95'
-                      }`}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        {entry.signType && (
-                          <div className="shrink-0 mt-0.5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.7)]">
-                            <TrafficSignIcon
-                              type={entry.signType}
-                              size={24}
-                              stopText={stopText}
-                            />
-                          </div>
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2 text-[10.5px] mb-1 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-                            <span
-                              className={
-                                isLatest
-                                  ? isSpeaking
-                                    ? 'font-semibold text-emerald-300'
-                                    : 'font-semibold text-sky-200'
-                                  : 'text-slate-300/85'
-                              }
-                            >
-                              {isLatest
-                                ? isSpeaking
-                                  ? 'A falar agora'
-                                  : 'Orientação atual'
-                                : `Orientação #${idx + 1}`}
-                            </span>
-                            <span className="font-mono-num text-slate-300/80">
-                              {formatElapsed(entry.spokenAtSec)}
-                            </span>
-                          </div>
-
-                          {/* Complete untruncated instruction explaining WHAT to do and WHY per Traffic Code */}
-                          <p
-                            className={`text-[12.5px] leading-[1.45] whitespace-normal break-words tracking-[0.008em] [text-shadow:0_1px_4px_rgba(0,0,0,0.95)] ${
-                              isLatest ? 'text-white font-medium' : 'text-slate-100/88'
-                            }`}
-                          >
-                            {entry.text}
-                          </p>
-
-                          {entry.actionHint && (
-                            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] leading-snug [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-                              {entry.mood === 'praise' ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                              ) : entry.mood === 'urgent' || entry.mood === 'warning' ? (
-                                <AlertTriangle className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                              ) : (
-                                <Navigation className="w-3.5 h-3.5 text-sky-300 shrink-0" />
-                              )}
-                              <span className={`${entryActionColor} font-semibold tabular-nums`}>
-                                {entry.actionHint}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Subtle floating button to snap back to latest live instruction when user scrolled up */}
-            {userScrolledUp && chronologicalEntries.length > 1 && (
-              <button
-                type="button"
-                onClick={jumpToLatest}
-                className="absolute bottom-2 right-3 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-950/80 hover:bg-slate-900/95 border border-white/20 text-[10.5px] font-medium text-sky-200 shadow-lg backdrop-blur-sm cursor-pointer transition-colors"
-              >
-                <ArrowDown className="w-3 h-3" />
-                <span>Atual</span>
-              </button>
+              </>
             )}
           </div>
+
+          {collapsed ? (
+            <p className="text-[11px] text-slate-300 truncate leading-tight mt-0.5">
+              {activeEntry?.actionHint ?? liveText}
+            </p>
+          ) : (
+            <div className="flex items-center gap-1.5 text-[10.5px] leading-none mt-1 text-slate-400">
+              {isSpeaking ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  A falar agora
+                </span>
+              ) : (
+                <span>Co-Piloto · Código de Estrada</span>
+              )}
+              {activeEntry && (
+                <>
+                  <span aria-hidden="true" className="text-white/20">
+                    ·
+                  </span>
+                  <span className="font-mono-num text-slate-400/90">
+                    {formatElapsed(activeEntry.spokenAtSec)}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Minimal Action Controls */}
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleVoice}
+            title={voiceEnabled ? 'Silenciar voz' : 'Ativar voz'}
+            aria-label={voiceEnabled ? 'Silenciar voz do instrutor' : 'Ativar voz do instrutor'}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              voiceEnabled
+                ? 'text-emerald-300 hover:bg-emerald-400/12'
+                : 'text-slate-400 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            {voiceEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            title={collapsed ? 'Expandir orientações' : 'Minimizar para barra compacta'}
+            aria-label={collapsed ? 'Expandir painel do instrutor' : 'Minimizar painel do instrutor'}
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            {collapsed ? (
+              <ChevronDown className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onHide}
+            title="Ocultar instrutor"
+            aria-label="Ocultar instrutor"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* Vertical dashed tether connecting the elevated avatar straight down to the car roof */}
-      {showTether && (
-        <div
-          aria-hidden="true"
-          className="flex flex-col items-center pointer-events-none"
-        >
+      {/* Subtle voice fallback notice if active */}
+      {!collapsed && voiceError && voiceEnabled && (
+        <div className="px-3.5 py-1.5 border-t border-amber-400/15 bg-amber-500/10 text-[10.5px] text-amber-200 leading-snug">
+          {voiceError}
+        </div>
+      )}
+
+      {/* Expanded Active Guidance Body — clean single-surface typography */}
+      {!collapsed && (
+        <div className="border-t border-white/8 px-3.5 py-3">
           <div
-            className="w-[2px] transition-colors duration-200"
-            style={{
-              height: 'var(--tether-h, 165px)',
-              backgroundImage: `repeating-linear-gradient(to bottom, ${tetherColor} 0px, ${tetherColor} 6px, transparent 6px, transparent 12px)`,
-              WebkitMaskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 50%, rgba(0,0,0,0.9) 100%)',
-              maskImage:
-                'linear-gradient(to bottom, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.38) 50%, rgba(0,0,0,0.9) 100%)',
-            }}
-          />
-          {/* Tiny roof anchor ring directly on the car roof */}
-          <div
-            className={`w-2 h-2 rounded-full border transition-colors duration-200 ${
-              isSpeaking
-                ? 'bg-emerald-400/90 border-emerald-200 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                : 'bg-slate-200/75 border-white/80'
-            }`}
-          />
+            key={activeEntry?.id ?? 'idle'}
+            aria-live="polite"
+            className="instructor-rise-in flex items-start gap-3"
+          >
+            {activeEntry?.signType && (
+              <div className="shrink-0 mt-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]">
+                <TrafficSignIcon type={activeEntry.signType} size={30} stopText={stopText} />
+              </div>
+            )}
+
+            <p className="min-w-0 flex-1 text-[13px] leading-[1.48] text-slate-50 font-medium whitespace-normal break-words tracking-[0.005em] select-text">
+              {liveText}
+            </p>
+          </div>
+
+          {/* Single clean footer row: Action Hint (once!) + On-demand History Toggle */}
+          {(activeEntry?.actionHint || previousEntries.length > 0) && (
+            <div className="mt-2.5 pt-2 border-t border-white/8 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0 text-[11px] leading-snug">
+                {activeEntry?.actionHint && (
+                  <>
+                    {mood === 'praise' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    ) : mood === 'urgent' || mood === 'warning' ? (
+                      <AlertTriangle
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          mood === 'urgent' ? 'text-rose-400' : 'text-amber-400'
+                        }`}
+                      />
+                    ) : (
+                      <Navigation className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    )}
+                    <span className={`${moodTextClass} font-medium truncate tabular-nums`}>
+                      {activeEntry.actionHint}
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {previousEntries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen((v) => !v)}
+                  aria-expanded={historyOpen}
+                  className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium text-slate-400 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
+                >
+                  <History className="w-3 h-3" />
+                  <span className="tabular-nums">
+                    {historyOpen ? 'Ocultar' : `Histórico (${previousEntries.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Expandable Recent Instructions Timeline (collapsed by default for zero clutter) */}
+          {historyOpen && previousEntries.length > 0 && (
+            <div className="mt-2.5 pt-2 border-t border-white/8 max-h-[136px] overflow-y-auto overscroll-contain space-y-2 pr-1">
+              {previousEntries.map((entry) => (
+                <div key={entry.id} className="flex items-start gap-2 text-[11.5px] leading-snug">
+                  <span className="font-mono-num text-[10px] text-slate-500 mt-0.5 shrink-0">
+                    {formatElapsed(entry.spokenAtSec)}
+                  </span>
+                  <p className="text-slate-300/90 min-w-0 flex-1 break-words">{entry.text}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </aside>

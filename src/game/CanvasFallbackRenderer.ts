@@ -953,7 +953,10 @@ export class CanvasFallbackRenderer {
       signType === 'ROADWORKS' ||
       signType === 'CROSSROAD' ||
       signType === 'T_JUNCTION_RIGHT' ||
-      signType === 'T_JUNCTION_LEFT'
+      signType === 'T_JUNCTION_LEFT' ||
+      signType === 'CURVE_RIGHT' ||
+      signType === 'CURVE_LEFT' ||
+      signType === 'CURVE_S'
     ) {
       const inverted = signType === 'YIELD';
       ctx.fillStyle = signType === 'ROADWORKS' ? '#facc15' : '#ffffff';

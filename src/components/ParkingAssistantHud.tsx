@@ -15,12 +15,14 @@ import type { ParkingAssistSnapshot } from '../game/types';
 interface ParkingAssistantHudProps {
   assist: ParkingAssistSnapshot;
   topOffsetClass?: string;
+  compact?: boolean;
   onToggleGuides: () => void;
 }
 
 export const ParkingAssistantHud: React.FC<ParkingAssistantHudProps> = ({
   assist,
   topOffsetClass = 'top-4',
+  compact = false,
   onToggleGuides,
 }) => {
   const isAligned = assist.phase === 'aligned_stop' || assist.phase === 'parked';
@@ -64,25 +66,87 @@ export const ParkingAssistantHud: React.FC<ParkingAssistantHudProps> = ({
   const checksList = [
     {
       label: 'Pisca direito (E)',
+      shortLabel: 'Pisca',
       ok: assist.checks.blinkerRight,
       value: assist.checks.blinkerRight ? 'Ativo' : 'Ligar E',
     },
     {
       label: 'Dentro da baía',
+      shortLabel: 'Baía',
       ok: assist.checks.insideLines,
       value: `${Math.abs(assist.lateralOffsetCm)} cm`,
     },
     {
       label: 'Paralelo ao passeio',
+      shortLabel: 'Paralelo',
       ok: assist.checks.parallelAngle,
       value: `${assist.headingErrorDeg > 0 ? '+' : ''}${assist.headingErrorDeg}°`,
     },
     {
       label: 'Imobilização',
+      shortLabel: 'Parar',
       ok: assist.checks.lowSpeedOrStopped,
       value: assist.completed ? 'Validado' : assist.checks.lowSpeedOrStopped ? 'OK' : 'Abrandar',
     },
   ];
+
+  // Sleek 2-row horizontal compact card for mobile (< lg) — never blocks the 3D roadway
+  if (compact) {
+    return (
+      <aside
+        aria-label="Assistente de Estacionamento"
+        className={`w-full rounded-xl border ${borderClass} shadow-lg pointer-events-auto select-none overflow-hidden backdrop-blur-md px-3 py-2`}
+        style={{ backgroundColor: 'rgba(11, 15, 23, 0.88)' }}
+      >
+        <div className="flex items-center gap-2">
+          <div className="p-1.5 rounded-lg bg-white/8 border border-white/10 shrink-0">
+            <SteeringIcon className={`w-3.5 h-3.5 ${steeringIconColor}`} />
+          </div>
+          <p className="text-[11.5px] font-medium text-slate-100 leading-tight flex-1 min-w-0 line-clamp-2">
+            {assist.instruction}
+          </p>
+          <span className={`font-mono-num text-xs font-bold shrink-0 ${alignColor}`}>
+            {assist.alignmentPct}%
+          </span>
+          <button
+            type="button"
+            onClick={onToggleGuides}
+            aria-label={assist.enabled ? 'Ocultar guias' : 'Mostrar guias'}
+            className={`p-1.5 rounded-md border shrink-0 cursor-pointer ${
+              assist.enabled
+                ? 'bg-sky-500/18 border-sky-400/45 text-sky-300'
+                : 'bg-white/6 border-white/10 text-slate-400'
+            }`}
+          >
+            {assist.enabled ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {/* Thin alignment gauge + inline 4-point checklist */}
+        <div className="w-full h-1 bg-white/10 rounded-full overflow-hidden mt-1.5">
+          <div
+            className={`h-full ${alignBarColor} transition-all duration-100`}
+            style={{ width: `${assist.alignmentPct}%` }}
+          />
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px]">
+          {checksList.map((item) => (
+            <div key={item.shortLabel} className="flex items-center gap-1 min-w-0">
+              {item.ok ? (
+                <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+              ) : (
+                <Circle className="w-3 h-3 text-slate-500 shrink-0" />
+              )}
+              <span className={item.ok ? 'text-emerald-200 font-medium' : 'text-slate-400'}>
+                {item.shortLabel}
+              </span>
+            </div>
+          ))}
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside

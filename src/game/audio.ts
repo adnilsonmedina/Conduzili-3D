@@ -23,6 +23,14 @@ export class DrivingAudio {
   private sirenGain: GainNode | null = null;
   private sirenActive = false;
 
+  private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
+  private rainSource: AudioBufferSourceNode | null = null;
+
+  private tireSlipGain: GainNode | null = null;
+  private tireSlipFilter: BiquadFilterNode | null = null;
+  private tireSlipSource: AudioBufferSourceNode | null = null;
+
   private muted = false;
   private initialized = false;
 
@@ -142,6 +150,55 @@ export class DrivingAudio {
       this.sirenOsc = sirenOsc;
       this.sirenLfo = sirenLfo;
       this.sirenGain = sirenGain;
+
+      // Shared procedural noise buffer for rain ambience & wet tire spray/skid
+      const noiseBufLen = ctx.sampleRate * 2;
+      const noiseBuf = ctx.createBuffer(1, noiseBufLen, ctx.sampleRate);
+      const noiseData = noiseBuf.getChannelData(0);
+      let b0 = 0;
+      let b1 = 0;
+      let b2 = 0;
+      for (let i = 0; i < noiseBufLen; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.997 * b0 + white * 0.029;
+        b1 = 0.985 * b1 + white * 0.032;
+        b2 = 0.950 * b2 + white * 0.048;
+        noiseData[i] = (b0 + b1 + b2 + white * 0.14) * 0.55;
+      }
+
+      const rainSrc = ctx.createBufferSource();
+      rainSrc.buffer = noiseBuf;
+      rainSrc.loop = true;
+      const rainFilter = ctx.createBiquadFilter();
+      rainFilter.type = 'bandpass';
+      rainFilter.frequency.value = 1450;
+      rainFilter.Q.value = 0.65;
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = 0;
+      rainSrc.connect(rainFilter);
+      rainFilter.connect(rainGain);
+      rainGain.connect(master);
+      rainSrc.start();
+      this.rainSource = rainSrc;
+      this.rainFilter = rainFilter;
+      this.rainGain = rainGain;
+
+      const slipSrc = ctx.createBufferSource();
+      slipSrc.buffer = noiseBuf;
+      slipSrc.loop = true;
+      const slipFilter = ctx.createBiquadFilter();
+      slipFilter.type = 'bandpass';
+      slipFilter.frequency.value = 920;
+      slipFilter.Q.value = 2.6;
+      const slipGain = ctx.createGain();
+      slipGain.gain.value = 0;
+      slipSrc.connect(slipFilter);
+      slipFilter.connect(slipGain);
+      slipGain.connect(master);
+      slipSrc.start();
+      this.tireSlipSource = slipSrc;
+      this.tireSlipFilter = slipFilter;
+      this.tireSlipGain = slipGain;
 
       this.initialized = true;
     } catch {
@@ -440,6 +497,82 @@ export class DrivingAudio {
     }
   }
 
+  /** Updates continuous procedural rain ambience & wet/dry tire slip hiss */
+  public updateWeatherAndTires(rainIntensity: number, tireSlip: number, wetness: number, active: boolean): void {
+    if (!this.initialized || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.rainGain && this.rainFilter) {
+      const targetRainVol = active ? rainIntensity * 0.24 : 0;
+      this.rainGain.gain.setTargetAtTime(targetRainVol, now, 0.2);
+      this.rainFilter.frequency.setTargetAtTime(1100 + rainIntensity * 950, now, 0.25);
+    }
+    if (this.tireSlipGain && this.tireSlipFilter) {
+      const targetSlipVol = active ? Math.min(0.24, tireSlip * 0.22) : 0;
+      this.tireSlipGain.gain.setTargetAtTime(targetSlipVol, now, 0.06);
+      // Wet hydroplane sounds lower/hissier; dry tire scrub sounds higher
+      this.tireSlipFilter.frequency.setTargetAtTime(wetness > 0.35 ? 640 : 1280, now, 0.08);
+    }
+  }
+
+  /** Deep procedural storm thunder rumble */
+  public playThunder(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const filter = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(62, now);
+    osc.frequency.exponentialRampToValueAtTime(28, now + 1.6);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(160, now);
+    filter.frequency.exponentialRampToValueAtTime(55, now + 1.6);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.75);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 1.8);
+  }
+
+  /** Mechanical gearbox lever clunk when shifting gears cleanly */
+  public playGearShiftClick(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.playTone(420, now, 0.032, 0.13, 'triangle');
+    this.playTone(680, now + 0.032, 0.038, 0.11, 'triangle');
+  }
+
+  /** Short metallic gear grind when trying to shift manual gears without clutch */
+  public playGearGrind(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.playTone(185, now, 0.12, 0.18, 'sawtooth');
+    this.playTone(232, now + 0.02, 0.11, 0.14, 'square');
+  }
+
+  /** Low engine sputter when stalling manual transmission */
+  public playEngineStall(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    this.playTone(88, now, 0.11, 0.22, 'sawtooth');
+    this.playTone(64, now + 0.11, 0.14, 0.18, 'triangle');
+    this.playTone(42, now + 0.24, 0.18, 0.14, 'triangle');
+  }
+
+  /** Realistic starter motor cranking + catch ignition sound */
+  public playStarterCrank(): void {
+    if (!this.initialized || !this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (const off of [0, 0.13, 0.26]) {
+      this.playTone(135, now + off, 0.09, 0.14, 'sawtooth');
+      this.playTone(270, now + off, 0.08, 0.08, 'triangle');
+    }
+    this.playTone(110, now + 0.39, 0.18, 0.16, 'triangle');
+  }
+
   public dispose(): void {
     try {
       this.engineOsc1?.stop();
@@ -448,6 +581,8 @@ export class DrivingAudio {
       this.hornOsc2?.stop();
       this.sirenOsc?.stop();
       this.sirenLfo?.stop();
+      this.rainSource?.stop();
+      this.tireSlipSource?.stop();
       this.ctx?.close();
     } catch {
       // Ignore cleanup errors

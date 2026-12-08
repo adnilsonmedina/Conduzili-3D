@@ -199,6 +199,33 @@ export const TrafficSignIcon: React.FC<TrafficSignIconProps> = ({
         </svg>
       );
 
+    case 'CURVE_RIGHT':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-label="Curva perigosa à direita">
+          <polygon points="32,6 59,55 5,55" fill="#f8fafc" stroke="#c81e1e" strokeWidth="5" strokeLinejoin="round" />
+          <path d="M27 49 L27 38 Q27 30 37 28" fill="none" stroke="#0f172a" strokeWidth="5.2" strokeLinecap="round" />
+          <polygon points="44,26 35,22 36,33" fill="#0f172a" />
+        </svg>
+      );
+
+    case 'CURVE_LEFT':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-label="Curva perigosa à esquerda">
+          <polygon points="32,6 59,55 5,55" fill="#f8fafc" stroke="#c81e1e" strokeWidth="5" strokeLinejoin="round" />
+          <path d="M37 49 L37 38 Q37 30 27 28" fill="none" stroke="#0f172a" strokeWidth="5.2" strokeLinecap="round" />
+          <polygon points="20,26 29,22 28,33" fill="#0f172a" />
+        </svg>
+      );
+
+    case 'CURVE_S':
+      return (
+        <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-label="Curva e contracurva">
+          <polygon points="32,6 59,55 5,55" fill="#f8fafc" stroke="#c81e1e" strokeWidth="5" strokeLinejoin="round" />
+          <path d="M26 50 L26 43 C26 38 38 38 38 33 C38 28 29 28 29 24" fill="none" stroke="#0f172a" strokeWidth="4.6" strokeLinecap="round" />
+          <polygon points="29,18 24,26 34,26" fill="#0f172a" />
+        </svg>
+      );
+
     case 'NO_HORN':
       return (
         <svg width={size} height={size} viewBox="0 0 64 64" className={className} aria-label="Proibição de sinais sonoros">

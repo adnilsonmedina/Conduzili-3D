@@ -19,14 +19,24 @@ export type SignType =
   | 'CROSSROAD'
   | 'T_JUNCTION_RIGHT'
   | 'T_JUNCTION_LEFT'
+  | 'CURVE_RIGHT'
+  | 'CURVE_LEFT'
+  | 'CURVE_S'
   | 'NO_HORN'
   | 'MANDATORY_LIGHTS'
   | 'NO_STOP_PARK'
   | 'PARKING_END';
 
 export type CameraMode = 'chase' | 'aerial' | 'orbit' | 'cockpit' | 'hood';
+export type MirrorHudMode = 'off' | 'all' | 'left' | 'right' | 'center';
 
 export type TimeOfDay = 'morning' | 'golden' | 'dusk';
+
+export type WeatherMode = 'clear' | 'rain' | 'storm';
+
+export type WiperMode = 'off' | 'slow' | 'fast';
+
+export type TransmissionMode = 'automatic' | 'manual';
 
 export type HeadlightMode = 'off' | 'dipped' | 'high';
 
@@ -35,6 +45,7 @@ export type RouteId =
   | 'urban_practice'
   | 'boulevard_multilane'
   | 'highway_multilane'
+  | 'open_city'
   | 'teacher_custom';
 
 export type DrivingSessionMode = 'exam' | 'guided';
@@ -341,6 +352,17 @@ export interface ParkingAssistSnapshot {
   completed: boolean;
 }
 
+export interface RoadCurveSegment {
+  id: string;
+  startZ: number;
+  endZ: number;
+  kind: 'sweep_right' | 'sweep_left' | 'arc_right' | 'arc_left' | 's_right_left' | 's_left_right';
+  amplitudeX: number;
+  recommendedSpeedKmh: number;
+  hasGuardrail?: boolean;
+  label?: string;
+}
+
 export interface RouteDefinition {
   id: RouteId;
   name: string;
@@ -349,6 +371,7 @@ export interface RouteDefinition {
   lengthM: number;
   finishZoneZ: number;
   trafficDensity?: TrafficDensityLevel;
+  curves?: RoadCurveSegment[];
   zones: SpeedZone[];
   signs: SignPlacement[];
   stops: Omit<StopCheckpoint, 'evaluated' | 'stoppedDuration'>[];
@@ -467,8 +490,18 @@ export interface PoliceArrestState {
 export interface HudSnapshot {
   phase: GamePhase;
   speedKmh: number;
+  rpm: number;
   rpmRatio: number; // 0..1
   gear: string;
+  transmissionMode: TransmissionMode;
+  clutchLevel: number; // 0..1
+  engineStalled: boolean;
+  shiftHint: 'up' | 'down' | 'clutch' | null;
+  weatherMode: WeatherMode;
+  wiperMode: WiperMode;
+  wetness: number; // 0..1
+  gripFactor: number; // 0.48..1.0
+  tireSlip: number; // 0..1
   throttle: number;
   brake: number;
   steeringAngle: number; // -1..1
@@ -514,6 +547,11 @@ export interface HudSnapshot {
   policeFine: PoliceFineTicket | null;
   policeArrest: PoliceArrestState | null;
   cameraMode: CameraMode;
+  pauseFreeCamera: boolean;
+  freeCamMode: 'rotate' | 'pan';
+  mirrorHudMode: MirrorHudMode;
+  blindSpotLeft: boolean;
+  blindSpotRight: boolean;
   isReversing: boolean;
   postFineGraceActive: boolean;
   lanesPerDirection: 1 | 2;

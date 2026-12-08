@@ -24,6 +24,7 @@ import {
   resolveNodeConfig,
   saveTeacherLessonToStorage,
   TEACHER_CAMERA_LABELS,
+  TEACHER_CURVE_SHARPNESS_LABELS,
   TEACHER_LESSON_PRESETS,
   TEACHER_MODULE_CATALOG,
   TEACHER_MODULE_MAP,
@@ -32,6 +33,7 @@ import {
   TEACHER_TRAFFIC_LABELS,
   type ResolvedTeacherNodeConfig,
   type TeacherCameraMode,
+  type TeacherCurveSharpness,
   type TeacherLessonConfig,
   type TeacherModuleKind,
   type TeacherNodeConfig,
@@ -48,12 +50,13 @@ interface TeacherLessonModalProps {
   onClose: () => void;
 }
 
-const CATEGORIES = ['Interseções', 'Prioridade e Peões', 'Manobras e Zonas'] as const;
+const CATEGORIES = ['Interseções', 'Curvas e Traçado', 'Prioridade e Peões', 'Manobras e Zonas'] as const;
 const TRAFFIC_LEVELS: TeacherTrafficLevel[] = ['none', 'low', 'medium', 'high'];
 const CAMERA_MODES: TeacherCameraMode[] = ['chase', 'aerial', 'orbit', 'cockpit'];
 const SPEED_OPTIONS = [20, 30, 40, 50, 60, 80] as const;
 const ROUNDABOUT_SIZES: TeacherRoundaboutSize[] = ['compact', 'standard', 'large'];
 const PED_SPEEDS: TeacherPedestrianSpeed[] = ['slow', 'normal', 'fast'];
+const CURVE_SHARPNESSES: TeacherCurveSharpness[] = ['gentle', 'moderate', 'sharp'];
 
 function describeNodeTrafficEffect(kind: TeacherModuleKind, level: TeacherTrafficLevel): string {
   if (kind === 'roundabout') {
@@ -81,6 +84,11 @@ function describeNodeTrafficEffect(kind: TeacherModuleKind, level: TeacherTraffi
     return level === 'none'
       ? 'Sem travessia de peões automática neste ponto (apenas sinalização).'
       : 'Peão 3D inicia travessia na aproximação para treino de cedência.';
+  }
+  if (kind === 'curve_right' || kind === 'curve_left' || kind === 'curve_s') {
+    return level === 'none'
+      ? 'Curva livre sem veículos em sentido contrário — foco total em trajetória e velocidade.'
+      : `Tráfego ${TEACHER_TRAFFIC_LABELS[level].toLowerCase()} a acompanhar a curva nos dois sentidos.`;
   }
   return level === 'none'
     ? 'Via sem tráfego AI neste segmento.'
@@ -690,6 +698,63 @@ export const TeacherLessonModal: React.FC<TeacherLessonModalProps> = ({
                           }`}
                         >
                           Esq. → Dir.
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {(activeKind === 'curve_right' ||
+                  activeKind === 'curve_left' ||
+                  activeKind === 'curve_s') && (
+                  <>
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-400 mb-1">
+                        Acentuação da Curva
+                      </div>
+                      <div className="grid grid-cols-3 p-0.5 rounded-lg bg-[#090d16] border border-white/10">
+                        {CURVE_SHARPNESSES.map((sh) => (
+                          <button
+                            key={sh}
+                            type="button"
+                            onClick={() => updateActiveConfig({ curveSharpness: sh })}
+                            className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                              activeConfig.curveSharpness === sh
+                                ? 'bg-sky-500 text-slate-950'
+                                : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            {TEACHER_CURVE_SHARPNESS_LABELS[sh]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] font-medium text-slate-400 mb-1">
+                        Rails Metálicos (Guardrail)
+                      </div>
+                      <div className="grid grid-cols-2 p-0.5 rounded-lg bg-[#090d16] border border-white/10">
+                        <button
+                          type="button"
+                          onClick={() => updateActiveConfig({ curveGuardrail: true })}
+                          className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            activeConfig.curveGuardrail
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Com Guardrail
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateActiveConfig({ curveGuardrail: false })}
+                          className={`py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                            !activeConfig.curveGuardrail
+                              ? 'bg-sky-500 text-slate-950'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          Sem Guardrail
                         </button>
                       </div>
                     </div>

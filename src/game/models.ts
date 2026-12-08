@@ -6,8 +6,11 @@ export interface PlayerCarRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
   frontWheelPivots: [THREE.Group, THREE.Group];
+  wheelSuspensionGroups: [THREE.Group, THREE.Group, THREE.Group, THREE.Group];
   wheelSpinMeshes: THREE.Group[];
   steeringWheelMesh: THREE.Group;
+  wiperPivots: [THREE.Group, THREE.Group];
+  windshieldRainOverlay: THREE.Mesh;
   instructorPassenger: THREE.Group;
   seatedDriver: THREE.Group;
   driverDoorPivot: THREE.Group;
@@ -22,6 +25,78 @@ export interface PlayerCarRig {
   infotainmentScreenMat: THREE.MeshBasicMaterial;
   leftStalkPivot: THREE.Group;
   interiorAmbientMat: THREE.MeshStandardMaterial;
+  headlightBeamGroup: THREE.Group;
+  headlightRoadMat: THREE.MeshBasicMaterial;
+  headlightSpotLight: THREE.SpotLight;
+  headlightSpotTarget: THREE.Object3D;
+  windshieldCrackMat: THREE.MeshBasicMaterial;
+  frontFasciaGroup: THREE.Group;
+  crumpledHoodMesh: THREE.Mesh;
+  hullMesh: THREE.Mesh;
+  paintHex: number;
+}
+
+let cachedHeadlightRoadTex: THREE.CanvasTexture | null = null;
+
+/**
+ * Procedural smooth twin-headlamp road light pool (512x512).
+ * Canvas bottom (y=512) aligns with the front bumper; top (y=0) extends ahead along the road.
+ * Pure Gaussian-style soft radial falloff — zero hard edges, zero circular artifacts, zero hood bleed.
+ */
+function getHeadlightRoadTexture(): THREE.CanvasTexture {
+  if (cachedHeadlightRoadTex) return cachedHeadlightRoadTex;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Draw two realistic overlapping elongated headlight beams (left & right headlamps)
+  const drawLampBeam = (cx: number, cy: number, rx: number, ry: number, tiltRad: number, peakAlpha: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tiltRad);
+    ctx.scale(1, ry / rx);
+    const g = ctx.createRadialGradient(0, 0, rx * 0.04, 0, 0, rx);
+    g.addColorStop(0.0, `rgba(255, 250, 232, ${peakAlpha})`);
+    g.addColorStop(0.28, `rgba(255, 246, 220, ${peakAlpha * 0.68})`);
+    g.addColorStop(0.62, `rgba(248, 245, 234, ${peakAlpha * 0.24})`);
+    g.addColorStop(1.0, 'rgba(240, 244, 255, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Left & Right main forward beams fanning subtly outward along the asphalt
+  drawLampBeam(212, 300, 128, 225, -0.09, 0.56);
+  drawLampBeam(300, 300, 128, 225, 0.09, 0.56);
+
+  // Subtle close-range bright hotspot right ahead of each projector lens
+  drawLampBeam(224, 428, 54, 88, -0.04, 0.42);
+  drawLampBeam(288, 428, 54, 88, 0.04, 0.42);
+
+  // Smooth fade-out right at bumper edge (y=485..512) and far tip (y=0..40) so zero straight seams ever appear
+  ctx.globalCompositeOperation = 'destination-out';
+  const bottomFade = ctx.createLinearGradient(0, 465, 0, 512);
+  bottomFade.addColorStop(0.0, 'rgba(0,0,0,0)');
+  bottomFade.addColorStop(1.0, 'rgba(0,0,0,1)');
+  ctx.fillStyle = bottomFade;
+  ctx.fillRect(0, 465, size, 47);
+
+  const topFade = ctx.createLinearGradient(0, 0, 0, 56);
+  topFade.addColorStop(0.0, 'rgba(0,0,0,1)');
+  topFade.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = topFade;
+  ctx.fillRect(0, 0, size, 56);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedHeadlightRoadTex = tex;
+  return tex;
 }
 
 function createMirroredPlaneGeometry(width: number, height: number): THREE.PlaneGeometry {
@@ -48,20 +123,123 @@ export interface TrafficCarRig {
   root: THREE.Group;
   wheelSpinMeshes: THREE.Group[];
   brakeLightMat: THREE.MeshStandardMaterial;
-  leftBlinkerMat: THREE.MeshStandardMaterial;
-  rightBlinkerMat: THREE.MeshStandardMaterial;
+  leftBlinkerMat: THREE.MeshBasicMaterial;
+  rightBlinkerMat: THREE.MeshBasicMaterial;
+  setBlinkers: (leftOn: boolean, rightOn: boolean) => void;
   headlightMat: THREE.MeshStandardMaterial;
   length: number;
   width: number;
+  bodyMesh?: THREE.Mesh;
+  paintHex?: number;
+  frontBumper?: THREE.Mesh;
+  rearBumper?: THREE.Mesh;
+}
+
+let cachedTrafficGlowTex: THREE.CanvasTexture | null = null;
+function getTrafficSignalGlowTexture(): THREE.CanvasTexture {
+  if (cachedTrafficGlowTex) return cachedTrafficGlowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0.0, 'rgba(255,255,255,0.98)');
+  grad.addColorStop(0.28, 'rgba(255,255,255,0.78)');
+  grad.addColorStop(0.58, 'rgba(255,255,255,0.26)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedTrafficGlowTex = tex;
+  return tex;
+}
+
+/**
+ * Shared high-visibility LED blinker system for AI traffic vehicles.
+ * Uses un-tonemapped vivid amber lenses (so ACESFilmic never washes them pale in daylight)
+ * paired with additive radial amber glow halos on front, rear, and side repeaters.
+ */
+function createVehicleBlinkerSystem() {
+  const OFF_HEX = 0x3a1d04;
+  const ON_HEX = 0xffb300;
+
+  const leftBlinkerMat = new THREE.MeshBasicMaterial({
+    color: OFF_HEX,
+    toneMapped: false,
+  });
+  const rightBlinkerMat = new THREE.MeshBasicMaterial({
+    color: OFF_HEX,
+    toneMapped: false,
+  });
+
+  const leftGlowMat = new THREE.SpriteMaterial({
+    map: getTrafficSignalGlowTexture(),
+    color: 0xffa000,
+    transparent: true,
+    opacity: 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const rightGlowMat = new THREE.SpriteMaterial({
+    map: getTrafficSignalGlowTexture(),
+    color: 0xffa000,
+    transparent: true,
+    opacity: 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+
+  const leftHalos: THREE.Sprite[] = [];
+  const rightHalos: THREE.Sprite[] = [];
+
+  const attachHalo = (
+    parent: THREE.Object3D,
+    side: -1 | 1,
+    x: number,
+    y: number,
+    z: number,
+    scale: number,
+  ) => {
+    const sprite = new THREE.Sprite(side < 0 ? leftGlowMat : rightGlowMat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(scale, scale, 1);
+    sprite.visible = false;
+    sprite.renderOrder = 3;
+    parent.add(sprite);
+    if (side < 0) leftHalos.push(sprite);
+    else rightHalos.push(sprite);
+  };
+
+  let prevLeft = false;
+  let prevRight = false;
+  const setBlinkers = (leftOn: boolean, rightOn: boolean) => {
+    if (leftOn !== prevLeft) {
+      prevLeft = leftOn;
+      leftBlinkerMat.color.setHex(leftOn ? ON_HEX : OFF_HEX);
+      for (const h of leftHalos) h.visible = leftOn;
+    }
+    if (rightOn !== prevRight) {
+      prevRight = rightOn;
+      rightBlinkerMat.color.setHex(rightOn ? ON_HEX : OFF_HEX);
+      for (const h of rightHalos) h.visible = rightOn;
+    }
+  };
+
+  return { leftBlinkerMat, rightBlinkerMat, attachHalo, setBlinkers };
 }
 
 export interface TrafficLightRig {
   root: THREE.Group;
-  redMat: THREE.MeshStandardMaterial;
-  amberMat: THREE.MeshStandardMaterial;
-  greenMat: THREE.MeshStandardMaterial;
-  pedRedMat: THREE.MeshStandardMaterial;
-  pedGreenMat: THREE.MeshStandardMaterial;
+  redMat: THREE.MeshBasicMaterial;
+  amberMat: THREE.MeshBasicMaterial;
+  greenMat: THREE.MeshBasicMaterial;
+  pedRedMat: THREE.MeshBasicMaterial;
+  pedGreenMat: THREE.MeshBasicMaterial;
   setState: (state: TrafficLightState) => void;
 }
 
@@ -518,7 +696,7 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
 
   const hullGeo = new THREE.ExtrudeGeometry(hullShape, {
     depth: 1.72,
-    steps: 4,
+    steps: 7,
     bevelEnabled: true,
     bevelThickness: 0.09,
     bevelSize: 0.06,
@@ -609,16 +787,16 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     // Raked slim A-pillar (connects hood cowl at z=-1.10, y=0.90 to roof front corner at z=-0.47, y=1.43)
     const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.84, 0.068), paintMat);
     aPillar.position.set(side * 0.695, 1.165, -0.785);
-    aPillar.rotation.x = -0.87;
-    aPillar.rotation.z = side * 0.16;
+    aPillar.rotation.x = 0.87;
+    aPillar.rotation.z = side * 0.19;
     aPillar.castShadow = true;
     bodyGroup.add(aPillar);
 
     // Interior dark A-pillar trim
     const aTrim = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.80, 0.045), headlinerMat);
     aTrim.position.set(side * 0.668, 1.158, -0.775);
-    aTrim.rotation.x = -0.87;
-    aTrim.rotation.z = side * 0.16;
+    aTrim.rotation.x = 0.87;
+    aTrim.rotation.z = side * 0.19;
     bodyGroup.add(aTrim);
 
     // Roof side cant rail beam
@@ -635,7 +813,7 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     // Sculpted fastback C-pillar (connects roof rear corner at z=+0.74, y=1.42 to rear deck at z=+1.52, y=0.92)
     const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.94, 0.13), paintMat);
     cPillar.position.set(side * 0.69, 1.165, 1.12);
-    cPillar.rotation.x = 0.99;
+    cPillar.rotation.x = -0.99;
     cPillar.rotation.z = side * 0.17;
     cPillar.castShadow = true;
     bodyGroup.add(cPillar);
@@ -650,37 +828,101 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
   // 3. Crystal-Clear Panoramic Laminated Windshield & Rear Fastback Glass
   const frontGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.34, 0.82), windshieldMat);
   frontGlass.position.set(0, 1.165, -0.785);
-  frontGlass.rotation.x = -0.87;
+  frontGlass.rotation.x = 0.87;
   frontGlass.renderOrder = 3;
   bodyGroup.add(frontGlass);
 
-  // Subtle dark factory windshield top sun-shade band + wiper blades at base of glass
+  // Transparent raindrop shader overlay seated flush on windshield exterior for cockpit & exterior rain realism
+  const windshieldRainOverlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.33, 0.81),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+  );
+  windshieldRainOverlay.position.set(0, 1.168, -0.789);
+  windshieldRainOverlay.rotation.x = 0.87;
+  windshieldRainOverlay.renderOrder = 5;
+  bodyGroup.add(windshieldRainOverlay);
+
+  // Shattered laminated spiderweb crack overlay (opacity scales with crash damage!)
+  const windshieldCrackMat = new THREE.MeshBasicMaterial({
+    map: textures.windshieldCrackMap,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const windshieldCrackOverlay = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.32, 0.80),
+    windshieldCrackMat
+  );
+  windshieldCrackOverlay.position.set(0, 1.171, -0.793);
+  windshieldCrackOverlay.rotation.x = 0.87;
+  windshieldCrackOverlay.renderOrder = 6;
+  bodyGroup.add(windshieldCrackOverlay);
+
+  // Buckled / popped-ajar creased sheet-metal hood skin (real thin bent metal, not a thick box!)
+  const crumpledHoodGeo = new THREE.PlaneGeometry(1.42, 1.02, 10, 8);
+  crumpledHoodGeo.rotateX(-Math.PI / 2);
+  const hPos = crumpledHoodGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < hPos.count; i++) {
+    const vx = hPos.getX(i);
+    const vz = hPos.getZ(i); // -0.51 front nose .. +0.51 windshield cowl
+    // Central V-buckle ridge across the middle of the hood + crumpled nose edge
+    const ridge = Math.max(0, 1 - Math.abs(vz + 0.04) * 3.1) * (0.095 - Math.abs(vx) * 0.045);
+    const frontCrumple = vz < -0.22 ? Math.sin(vx * 9.5) * 0.028 * ((-0.22 - vz) / 0.29) : 0;
+    const edgeDrop = -Math.pow(Math.abs(vx) / 0.72, 2.2) * 0.042;
+    hPos.setY(i, ridge + frontCrumple + edgeDrop);
+  }
+  crumpledHoodGeo.computeVertexNormals();
+  const crumpledHoodMat = paintMat.clone();
+  crumpledHoodMat.side = THREE.DoubleSide;
+  const crumpledHoodMesh = new THREE.Mesh(crumpledHoodGeo, crumpledHoodMat);
+  crumpledHoodMesh.position.set(0, 0.89, -1.62);
+  crumpledHoodMesh.visible = false;
+  bodyGroup.add(crumpledHoodMesh);
+
+  // Subtle dark factory windshield top sun-shade band + articulated 3D wiper arms at base of glass
   const sunStrip = new THREE.Mesh(
     new THREE.PlaneGeometry(1.22, 0.085),
     new THREE.MeshBasicMaterial({ color: 0x0b1220, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide })
   );
   sunStrip.position.set(0, 1.385, -0.525);
-  sunStrip.rotation.x = -0.87;
+  sunStrip.rotation.x = 0.87;
   sunStrip.renderOrder = 4;
   bodyGroup.add(sunStrip);
 
-  for (const wx of [-0.30, 0.24]) {
-    const wiper = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.014, 0.018), pianoBlackMat);
-    wiper.position.set(wx, 0.935, -1.07);
-    wiper.rotation.y = 0.08;
-    bodyGroup.add(wiper);
-  }
+  // Articulated windshield wipers aligned flush to exterior windshield rake angle (+0.87 rad)
+  const wiperFrame = new THREE.Group();
+  wiperFrame.position.set(0, 0.925, -1.07);
+  wiperFrame.rotation.x = 0.87;
+  bodyGroup.add(wiperFrame);
+
+  const buildWiperPivot = (pivotX: number, bladeLen: number): THREE.Group => {
+    const pivot = new THREE.Group();
+    pivot.position.set(pivotX, 0.0, -0.014);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(bladeLen * 0.56, 0.014, 0.012), pianoBlackMat);
+    arm.position.set(bladeLen * 0.28, 0.01, 0);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(bladeLen, 0.011, 0.016), pianoBlackMat);
+    blade.position.set(bladeLen * 0.52, 0.014, 0.004);
+    pivot.add(arm, blade);
+    wiperFrame.add(pivot);
+    return pivot;
+  };
+  const leftWiperPivot = buildWiperPivot(-0.54, 0.52);
+  const rightWiperPivot = buildWiperPivot(0.02, 0.48);
 
   const rearGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.28, 0.88), glassMat);
   rearGlass.position.set(0, 1.17, 1.13);
-  rearGlass.rotation.x = 0.98;
+  rearGlass.rotation.x = -0.99;
   rearGlass.renderOrder = 3;
   bodyGroup.add(rearGlass);
 
-  // 4. Sculpted Front Fascia: Honeycomb Grille, Chrome Surround, Lower Chin Splitter, Front Plate & Badge
+  // 4. Sculpted Front Fascia Group (tilts/shifts realistically on front bumper crashes!)
+  const frontFasciaGroup = new THREE.Group();
+  bodyGroup.add(frontFasciaGroup);
+
   const grilleRecess = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.24, 0.06), grilleMat);
   grilleRecess.position.set(0, 0.61, -2.28);
-  bodyGroup.add(grilleRecess);
+  frontFasciaGroup.add(grilleRecess);
 
   // Chrome octagonal grille bezel bars
   const grilleTop = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.028, 0.08), chromeMat);
@@ -690,14 +932,14 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
   const frontEmblem = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 16), chromeMat);
   frontEmblem.rotation.x = Math.PI / 2;
   frontEmblem.position.set(0, 0.64, -2.31);
-  bodyGroup.add(grilleTop, grilleBot, frontEmblem);
+  frontFasciaGroup.add(grilleTop, grilleBot, frontEmblem);
 
   // Lower front air intake + splitter
   const frontIntake = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.13, 0.07), grilleMat);
   frontIntake.position.set(0, 0.36, -2.26);
   const frontSplitter = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.045, 0.16), pianoBlackMat);
   frontSplitter.position.set(0, 0.28, -2.22);
-  bodyGroup.add(frontIntake, frontSplitter);
+  frontFasciaGroup.add(frontIntake, frontSplitter);
 
   // Stamped front & rear license plates (high-res CanvasTexture!)
   const plateMat = new THREE.MeshStandardMaterial({
@@ -707,9 +949,10 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
   });
   const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.115, 0.025), plateMat);
   frontPlate.position.set(0, 0.43, -2.305);
+  frontFasciaGroup.add(frontPlate);
   const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.115, 0.025), plateMat);
   rearPlate.position.set(0, 0.56, 2.305);
-  bodyGroup.add(frontPlate, rearPlate);
+  bodyGroup.add(rearPlate);
 
   // Sculpted rear trunk lip spoiler + finned rear diffuser
   const lipSpoiler = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.045, 0.12), pianoBlackMat);
@@ -864,6 +1107,40 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     mirrorGlass.rotation.y = side * -0.14;
     bodyGroup.add(stalk, mirrorCap, mirrorBezel, mirrorRepeater, mirrorGlass);
   }
+
+  // 5b. Clean Realistic Headlight Road Illumination (Single Smooth Twin-Beam Asphalt Pool + Dynamic SpotLight)
+  const headlightBeamGroup = new THREE.Group();
+  headlightBeamGroup.visible = false;
+
+  const headlightRoadMat = new THREE.MeshBasicMaterial({
+    map: getHeadlightRoadTexture(),
+    color: 0xfff5dc,
+    transparent: true,
+    opacity: 0.34,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+
+  // Single flat road-hugging plane starting strictly in front of the front bumper (z = -2.35 to -21.35)
+  const roadBeamGeo = new THREE.PlaneGeometry(7.4, 19.0);
+  roadBeamGeo.rotateX(-Math.PI / 2);
+  roadBeamGeo.translate(0, 0, -9.5);
+  const roadPool = new THREE.Mesh(roadBeamGeo, headlightRoadMat);
+  roadPool.position.set(0, 0.045, -2.35);
+  roadPool.renderOrder = 2;
+  headlightBeamGroup.add(roadPool);
+
+  // Subtle dynamic PBR SpotLight illuminating asphalt grain, lane markings, curbs & traffic signs ahead
+  const headlightSpotLight = new THREE.SpotLight(0xfff4da, 0, 38, 0.48, 0.78, 1.45);
+  headlightSpotLight.position.set(0, 0.78, -2.32);
+  const headlightSpotTarget = new THREE.Object3D();
+  headlightSpotTarget.position.set(0, 0.0, -18.0);
+  headlightSpotLight.target = headlightSpotTarget;
+  headlightBeamGroup.add(headlightSpotLight, headlightSpotTarget);
+  bodyGroup.add(headlightBeamGroup);
 
   // Full-width subtle rear trunk LED connecting lightbar + CHMSL high-mount brake strip
   const centerTailBar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.022, 0.03), brakeLightMat);
@@ -1222,14 +1499,14 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const doorWindowFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.032, 0.76), pianoBlackMat);
-  doorWindowFrameTop.position.set(0.06, 0.62, 0.60);
-  const doorWindowPostRear = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.42, 0.045), pianoBlackMat);
-  doorWindowPostRear.position.set(0.04, 0.43, 0.99);
-  doorWindowPostRear.rotation.z = -0.14;
-  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.36, 0.84), doorGlassMat);
-  doorGlass.position.set(0.035, 0.42, 0.54);
-  doorGlass.rotation.z = -0.15;
+  const doorWindowFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.030, 0.74), pianoBlackMat);
+  doorWindowFrameTop.position.set(0.24, 0.62, 0.60);
+  const doorWindowPostRear = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.42, 0.045), pianoBlackMat);
+  doorWindowPostRear.position.set(0.18, 0.43, 0.99);
+  doorWindowPostRear.rotation.z = -0.22;
+  const doorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.36, 0.84), doorGlassMat);
+  doorGlass.position.set(0.18, 0.42, 0.54);
+  doorGlass.rotation.z = -0.22;
   const doorArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.045, 0.44), trimMat);
   doorArmrest.position.set(0.085, 0.03, 0.48);
   const doorInnerPull = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.022, 0.11), chromeMat);
@@ -1279,8 +1556,11 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     root,
     bodyGroup,
     frontWheelPivots: [flPivot, frPivot],
+    wheelSuspensionGroups: [flPivot, frPivot, rlWheel, rrWheel],
     wheelSpinMeshes,
     steeringWheelMesh,
+    wiperPivots: [leftWiperPivot, rightWiperPivot],
+    windshieldRainOverlay,
     instructorPassenger,
     seatedDriver,
     driverDoorPivot,
@@ -1295,6 +1575,15 @@ export function buildPlayerCar(textures: ProceduralTexturePack): PlayerCarRig {
     infotainmentScreenMat,
     leftStalkPivot,
     interiorAmbientMat,
+    headlightBeamGroup,
+    headlightRoadMat,
+    headlightSpotLight,
+    headlightSpotTarget,
+    windshieldCrackMat,
+    frontFasciaGroup,
+    crumpledHoodMesh,
+    hullMesh,
+    paintHex: 0x1d4ed8,
   };
 }
 
@@ -1488,7 +1777,7 @@ export function buildTrafficCar(
 
   const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
     depth: width - 0.16,
-    steps: 4,
+    steps: 7,
     bevelEnabled: true,
     bevelThickness: 0.075,
     bevelSize: 0.055,
@@ -1662,61 +1951,56 @@ export function buildTrafficCar(
     emissiveIntensity: 0.45,
     roughness: 0.18,
   });
-  const leftBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-    roughness: 0.18,
-  });
-  const rightBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-    roughness: 0.18,
-  });
+  const { leftBlinkerMat, rightBlinkerMat, attachHalo, setBlinkers } = createVehicleBlinkerSystem();
 
   const hlY = variant === 'suv' ? 0.84 : variant === 'van' ? 0.88 : 0.67;
   const tlY = variant === 'suv' ? 0.92 : variant === 'van' ? 1.02 : 0.72;
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     const blinkerMat = s < 0 ? leftBlinkerMat : rightBlinkerMat;
 
-    // Smoked headlight housing + bright inner LED bar + outer amber front turn signal
-    const hlBox = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.125, 0.08), pianoBlackMat);
+    // Smoked headlight housing + bright inner LED bar + wrap-around high-visibility amber front turn signal
+    const hlBox = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.135, 0.08), pianoBlackMat);
     hlBox.position.set(s * (width * 0.34), hlY, -halfLen + 0.01);
     hlBox.rotation.y = -s * 0.14;
-    const hlLens = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.075, 0.05), headlightMat);
-    hlLens.position.set(s * (width * 0.31), hlY, -halfLen - 0.02);
+    const hlLens = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.075, 0.05), headlightMat);
+    hlLens.position.set(s * (width * 0.29), hlY, -halfLen - 0.02);
     hlLens.rotation.y = -s * 0.14;
-    const frontBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.072, 0.06), blinkerMat);
-    frontBlinker.position.set(s * (width * 0.44), hlY, -halfLen + 0.02);
-    frontBlinker.rotation.y = -s * 0.28;
+    const frontBlinker = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.07), blinkerMat);
+    frontBlinker.position.set(s * (width * 0.445), hlY, -halfLen + 0.015);
+    frontBlinker.rotation.y = -s * 0.30;
     root.add(hlBox, hlLens, frontBlinker);
+    attachHalo(root, s, s * (width * 0.455), hlY, -halfLen - 0.01, 0.26);
 
-    // Smoked taillight housing + red LED brake strip + outer amber rear turn signal
+    // Side-mirror LED amber repeater strip (clearly visible at 90° in intersections & roundabouts)
+    const mirrorRepeater = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.028, 0.11), blinkerMat);
+    mirrorRepeater.position.set(s * (halfW + 0.132), mirrorY + 0.02, mirrorZ - 0.01);
+    root.add(mirrorRepeater);
+    attachHalo(root, s, s * (halfW + 0.145), mirrorY + 0.02, mirrorZ - 0.01, 0.16);
+
+    // Smoked taillight housing + red LED brake strip + flush high-visibility amber rear turn signal
     const tlBox = new THREE.Mesh(
-      new THREE.BoxGeometry(variant === 'van' ? 0.16 : 0.38, variant === 'van' ? 0.38 : 0.13, 0.08),
+      new THREE.BoxGeometry(variant === 'van' ? 0.18 : 0.40, variant === 'van' ? 0.40 : 0.135, 0.08),
       pianoBlackMat
     );
     tlBox.position.set(s * (width * (variant === 'van' ? 0.42 : 0.33)), tlY, halfLen - 0.01);
     const tlLens = new THREE.Mesh(
-      new THREE.BoxGeometry(variant === 'van' ? 0.11 : 0.25, variant === 'van' ? 0.22 : 0.08, 0.05),
+      new THREE.BoxGeometry(variant === 'van' ? 0.11 : 0.23, variant === 'van' ? 0.22 : 0.08, 0.05),
       brakeLightMat
     );
     tlLens.position.set(
-      s * (width * (variant === 'van' ? 0.42 : 0.29)),
-      variant === 'van' ? tlY + 0.05 : tlY,
+      s * (width * (variant === 'van' ? 0.42 : 0.27)),
+      variant === 'van' ? tlY + 0.06 : tlY,
       halfLen + 0.02
     );
     const rearBlinker = new THREE.Mesh(
-      new THREE.BoxGeometry(variant === 'van' ? 0.11 : 0.12, variant === 'van' ? 0.11 : 0.075, 0.06),
+      new THREE.BoxGeometry(variant === 'van' ? 0.13 : 0.14, variant === 'van' ? 0.12 : 0.082, 0.07),
       blinkerMat
     );
-    rearBlinker.position.set(
-      s * (width * (variant === 'van' ? 0.42 : 0.43)),
-      variant === 'van' ? tlY - 0.12 : tlY,
-      halfLen + 0.025
-    );
+    const rearBlinkX = s * (width * (variant === 'van' ? 0.43 : 0.435));
+    const rearBlinkY = variant === 'van' ? tlY - 0.12 : tlY;
+    rearBlinker.position.set(rearBlinkX, rearBlinkY, halfLen + 0.02);
     root.add(tlBox, tlLens, rearBlinker);
+    attachHalo(root, s, rearBlinkX, rearBlinkY, halfLen + 0.035, 0.28);
   }
 
   // 5. 4 Sculpted Curved Wheels
@@ -1737,9 +2021,14 @@ export function buildTrafficCar(
     brakeLightMat,
     leftBlinkerMat,
     rightBlinkerMat,
+    setBlinkers,
     headlightMat,
     length,
     width,
+    bodyMesh,
+    paintHex: colorHex,
+    frontBumper: fBump,
+    rearBumper: rBump,
   };
 }
 
@@ -1775,16 +2064,7 @@ function buildMotorcycle(colorHex: number): TrafficCarRig {
     emissive: 0xdc2626,
     emissiveIntensity: 0.45,
   });
-  const leftBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
-  const rightBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
+  const { leftBlinkerMat, rightBlinkerMat, attachHalo, setBlinkers } = createVehicleBlinkerSystem();
 
   // 2 slim motorcycle wheels
   const wheelR = 0.32;
@@ -1841,14 +2121,16 @@ function buildMotorcycle(colorHex: number): TrafficCarRig {
   const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.06), brakeLightMat);
   tailLight.position.set(0, 0.78, 0.94);
 
-  // Motorcycle front & rear stalk amber turn signals
-  for (const s of [-1, 1]) {
+  // Motorcycle front & rear stalk amber LED turn signals + subtle halos
+  for (const s of [-1, 1] as const) {
     const bm = s < 0 ? leftBlinkerMat : rightBlinkerMat;
-    const fInd = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.05), bm);
-    fInd.position.set(s * 0.25, 0.86, -0.74);
-    const rInd = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.045, 0.05), bm);
-    rInd.position.set(s * 0.19, 0.76, 0.92);
+    const fInd = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.052, 0.06), bm);
+    fInd.position.set(s * 0.26, 0.86, -0.74);
+    const rInd = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.052, 0.06), bm);
+    rInd.position.set(s * 0.21, 0.77, 0.92);
     root.add(fInd, rInd);
+    attachHalo(root, s, s * 0.27, 0.86, -0.75, 0.20);
+    attachHalo(root, s, s * 0.21, 0.77, 0.94, 0.22);
   }
 
   // Rider with helmet
@@ -1883,6 +2165,7 @@ function buildMotorcycle(colorHex: number): TrafficCarRig {
     brakeLightMat,
     leftBlinkerMat,
     rightBlinkerMat,
+    setBlinkers,
     headlightMat,
     length: 2.15,
     width: 0.86,
@@ -1983,8 +2266,7 @@ function buildBicycle(colorHex: number): TrafficCarRig {
   });
   const frontLamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.06), headlightMat);
   frontLamp.position.set(0, 0.94, -0.5);
-  const leftBlinkerMat = new THREE.MeshStandardMaterial({ color: 0x78350f, emissive: 0xf59e0b, emissiveIntensity: 0 });
-  const rightBlinkerMat = new THREE.MeshStandardMaterial({ color: 0x78350f, emissive: 0xf59e0b, emissiveIntensity: 0 });
+  const { leftBlinkerMat, rightBlinkerMat, setBlinkers } = createVehicleBlinkerSystem();
 
   root.add(topTube, downTube, seatTube, fork, handlebar, saddle, rearReflector, frontLamp, torso, head, helmet);
   return {
@@ -1993,6 +2275,7 @@ function buildBicycle(colorHex: number): TrafficCarRig {
     brakeLightMat,
     leftBlinkerMat,
     rightBlinkerMat,
+    setBlinkers,
     headlightMat,
     length: 1.82,
     width: 0.68,
@@ -2040,16 +2323,7 @@ function buildCityBus(textures: ProceduralTexturePack, accentHex: number): Traff
     emissive: 0xdc2626,
     emissiveIntensity: 0.45,
   });
-  const leftBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
-  const rightBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
+  const { leftBlinkerMat, rightBlinkerMat, attachHalo, setBlinkers } = createVehicleBlinkerSystem();
 
   // Main upper bus hull + colored lower transit skirt
   const lowerHull = new THREE.Mesh(new THREE.BoxGeometry(width, 1.05, length), liveryMat);
@@ -2096,20 +2370,28 @@ function buildCityBus(textures: ProceduralTexturePack, accentHex: number): Traff
   const rPlate = new THREE.Mesh(plateGeo, plateMat);
   rPlate.position.set(0, 0.62, length / 2 + 0.17);
 
-  // Headlights, vertical rear tail/brake lights, amber turn signals & transit side mirrors
-  for (const s of [-1, 1]) {
+  // Headlights, vertical rear tail/brake lights, high-visibility amber LED turn signals & side repeaters
+  for (const s of [-1, 1] as const) {
     const bm = s < 0 ? leftBlinkerMat : rightBlinkerMat;
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.06), headlightMat);
     hl.position.set(s * 0.84, 0.88, -length / 2 - 0.02);
-    const fBlink = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.07), bm);
-    fBlink.position.set(s * 1.12, 0.88, -length / 2 - 0.01);
+    const fBlink = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.16, 0.08), bm);
+    fBlink.position.set(s * 1.13, 0.88, -length / 2 - 0.01);
+    const sideBlink = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.10, 0.20), bm);
+    sideBlink.position.set(s * (width / 2 + 0.015), 1.04, -length / 2 + 1.35);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.06), brakeLightMat);
-    tl.position.set(s * 1.04, 1.2, length / 2 + 0.02);
-    const rBlink = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 0.07), bm);
-    rBlink.position.set(s * 1.04, 0.88, length / 2 + 0.025);
+    tl.position.set(s * 1.04, 1.24, length / 2 + 0.02);
+    const rBlink = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.17, 0.08), bm);
+    rBlink.position.set(s * 1.06, 0.88, length / 2 + 0.025);
+    const rUpperBlink = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.07), bm);
+    rUpperBlink.position.set(s * 1.06, 2.58, length / 2 + 0.02);
     const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.10), trimMat);
     mirror.position.set(s * (width / 2 + 0.18), 1.92, -length / 2 - 0.18);
-    root.add(hl, fBlink, tl, rBlink, mirror);
+    root.add(hl, fBlink, sideBlink, tl, rBlink, rUpperBlink, mirror);
+    attachHalo(root, s, s * 1.14, 0.88, -length / 2 - 0.02, 0.36);
+    attachHalo(root, s, s * (width / 2 + 0.04), 1.04, -length / 2 + 1.35, 0.24);
+    attachHalo(root, s, s * 1.07, 0.88, length / 2 + 0.04, 0.38);
+    attachHalo(root, s, s * 1.07, 2.58, length / 2 + 0.04, 0.30);
   }
 
   // 4 heavy transit wheels
@@ -2141,6 +2423,7 @@ function buildCityBus(textures: ProceduralTexturePack, accentHex: number): Traff
     brakeLightMat,
     leftBlinkerMat,
     rightBlinkerMat,
+    setBlinkers,
     headlightMat,
     length,
     width,
@@ -2178,16 +2461,7 @@ function buildCargoTruck(textures: ProceduralTexturePack, cabColorHex: number): 
     emissive: 0xdc2626,
     emissiveIntensity: 0.45,
   });
-  const leftBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
-  const rightBlinkerMat = new THREE.MeshStandardMaterial({
-    color: 0x78350f,
-    emissive: 0xf59e0b,
-    emissiveIntensity: 0.0,
-  });
+  const { leftBlinkerMat, rightBlinkerMat, attachHalo, setBlinkers } = createVehicleBlinkerSystem();
 
   // Heavy steel ladder chassis & fuel tank
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.34, length - 0.4), chassisMat);
@@ -2229,21 +2503,26 @@ function buildCargoTruck(textures: ProceduralTexturePack, cabColorHex: number): 
   const rPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.14), plateMat);
   rPlate.position.set(0, 0.86, 4.2);
 
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     const bm = s < 0 ? leftBlinkerMat : rightBlinkerMat;
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.18, 0.06), headlightMat);
     hl.position.set(s * 0.78, 0.92, -4.16);
-    const fBlink = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.07), bm);
-    fBlink.position.set(s * 1.04, 0.92, -4.15);
+    const fBlink = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.17, 0.08), bm);
+    fBlink.position.set(s * 1.05, 0.92, -4.15);
+    const sideBlink = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.10, 0.18), bm);
+    sideBlink.position.set(s * 1.15, 1.08, -2.95);
     const marker = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.08, 0.06), amberMat);
     marker.position.set(s * 0.96, 2.68, -4.14);
     const tl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.06), brakeLightMat);
-    tl.position.set(s * 0.84, 0.82, 4.21);
-    const rBlink = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.07), bm);
+    tl.position.set(s * 0.80, 0.82, 4.21);
+    const rBlink = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.17, 0.08), bm);
     rBlink.position.set(s * 1.08, 0.82, 4.21);
     const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.38, 0.1), chassisMat);
     mirror.position.set(s * 1.28, 2.02, -3.95);
-    root.add(hl, fBlink, marker, tl, rBlink, mirror);
+    root.add(hl, fBlink, sideBlink, marker, tl, rBlink, mirror);
+    attachHalo(root, s, s * 1.07, 0.92, -4.17, 0.36);
+    attachHalo(root, s, s * 1.17, 1.08, -2.95, 0.24);
+    attachHalo(root, s, s * 1.09, 0.82, 4.23, 0.38);
   }
 
   // 6 heavy commercial wheels (front steer + twin rear axles)
@@ -2276,6 +2555,7 @@ function buildCargoTruck(textures: ProceduralTexturePack, cabColorHex: number): 
     brakeLightMat,
     leftBlinkerMat,
     rightBlinkerMat,
+    setBlinkers,
     headlightMat,
     length,
     width,
@@ -2626,90 +2906,116 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
  */
 export function createRealisticMountainGeometries(): THREE.BufferGeometry[] {
   const buildPeak = (seed: number, twinPeak: boolean, ridgeSkew: number): THREE.BufferGeometry => {
-    const segs = 28;
+    const segs = 44;
     const geo = new THREE.PlaneGeometry(2, 2, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.getAttribute('position');
+    const uv = geo.getAttribute('uv');
 
-    // Deterministic smooth trigonometric FBM + ridged noise
-    const ridgedNoise = (x: number, z: number): number => {
-      const a = Math.sin(x * 3.1 + seed * 1.7) * Math.cos(z * 2.9 - seed * 0.9);
-      const b = Math.sin((x * 5.7 - z * 4.3) + seed * 2.3) * 0.55;
-      const c = Math.cos((x * 9.4 + z * 8.1) - seed * 3.1) * 0.28;
-      const d = Math.sin((x * 16.2 - z * 14.8) + seed * 4.7) * 0.14;
-      const ridge1 = 1 - Math.abs(a);
-      const ridge2 = 1 - Math.abs(b);
-      return ridge1 * 0.52 + ridge2 * 0.28 + (c + d) * 0.28;
+    // Multi-octave ridged multifractal noise for sharp geological crests & eroded ravines
+    const ridgedFbm = (x: number, z: number): { ridge: number; gully: number } => {
+      const n1 = Math.sin(x * 3.2 + seed * 1.7) * Math.cos(z * 2.85 - seed * 0.9);
+      const n2 = Math.sin(x * 6.4 - z * 5.1 + seed * 2.3);
+      const n3 = Math.cos(x * 11.8 + z * 10.4 - seed * 3.1);
+      const n4 = Math.sin(x * 21.5 - z * 19.2 + seed * 4.7);
+      const r1 = Math.pow(1 - Math.abs(n1), 1.45);
+      const r2 = Math.pow(1 - Math.abs(n2), 1.65) * 0.52;
+      const r3 = Math.pow(1 - Math.abs(n3), 1.8) * 0.24;
+      const r4 = n4 * 0.085;
+      const gully = Math.max(0, Math.abs(n1) * 0.6 + Math.abs(n2) * 0.4);
+      return { ridge: r1 * 0.56 + r2 * 0.34 + r3 * 0.22 + r4, gully };
     };
+
+    const creviceAO = new Float32Array(pos.count);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i); // -1..1
       const z = pos.getZ(i); // -1..1
       const r = Math.hypot(x, z);
-      // Smooth bell falloff reaching exact 0 at perimeter so mountains seat seamlessly into grass terrain
       const falloff = Math.max(0, 1 - r * r);
       const smoothFalloff = falloff * falloff * (3 - 2 * falloff);
 
       if (smoothFalloff <= 0.0005) {
-        pos.setY(i, -0.02);
+        pos.setY(i, -0.03);
+        creviceAO[i] = 0.72;
         continue;
       }
 
-      // Asymmetric elongated ridge spine + optional secondary summit
       const rx = x * Math.cos(ridgeSkew) - z * Math.sin(ridgeSkew);
       const rz = x * Math.sin(ridgeSkew) + z * Math.cos(ridgeSkew);
-      const mainProfile = Math.exp(-(rx * rx * 2.8 + rz * rz * 1.35));
+      // Craggy asymmetric massif silhouette + volcanic buttress spurs
+      const mainProfile = Math.exp(-(rx * rx * 2.55 + rz * rz * 1.28));
       const subPeak = twinPeak
-        ? 0.72 * Math.exp(-((rx - 0.36) * (rx - 0.36) * 5.2 + (rz + 0.26) * (rz + 0.26) * 3.8))
-        : 0.45 * Math.exp(-((rx + 0.32) * (rx + 0.32) * 4.8 + (rz - 0.22) * (rz - 0.22) * 3.5));
+        ? 0.78 * Math.exp(-((rx - 0.36) * (rx - 0.36) * 4.8 + (rz + 0.28) * (rz + 0.28) * 3.4))
+        : 0.52 * Math.exp(-((rx + 0.34) * (rx + 0.34) * 4.4 + (rz - 0.24) * (rz - 0.24) * 3.2));
+      const buttress =
+        0.34 * Math.exp(-((rx - 0.14) * (rx - 0.14) * 7.2 + (rz - 0.46) * (rz - 0.46) * 5.2));
 
-      const detail = ridgedNoise(rx * 1.35, rz * 1.35);
-      // Carve subtle radial gullies / erosion spurs down the flanks
+      const { ridge, gully } = ridgedFbm(rx * 1.48, rz * 1.48);
       const gullyAngle = Math.atan2(rz, rx);
-      const spurs = 0.86 + 0.16 * Math.sin(gullyAngle * 5 + seed) + 0.09 * Math.cos(gullyAngle * 9 - seed * 1.5);
+      const spurs =
+        0.84 +
+        0.18 * Math.sin(gullyAngle * 5 + seed) +
+        0.11 * Math.cos(gullyAngle * 9 - seed * 1.5) +
+        0.05 * Math.sin(gullyAngle * 14 + seed * 2.1);
 
-      const h = smoothFalloff * (mainProfile * 0.85 + subPeak * 0.55) * (0.62 + detail * 0.58) * spurs;
-      pos.setY(i, Math.max(-0.02, h));
+      let h =
+        smoothFalloff *
+        (mainProfile * 0.82 + subPeak * 0.56 + buttress * 0.32) *
+        (0.56 + ridge * 0.72) *
+        spurs;
+
+      // Subtle natural volcanic rock strata terraces along mid/upper cliff flanks
+      if (h > 0.14) {
+        const terrace = Math.sin(h * 26.0 + rx * 2.2) * 0.014 * smoothFalloff;
+        h += terrace;
+      }
+
+      pos.setY(i, Math.max(-0.03, h));
+      // Darken concave drainage gullies slightly for real geological depth
+      creviceAO[i] = 0.78 + Math.min(0.26, ridge * 0.34) - gully * 0.10;
+      // Map UVs with slight elevation displacement so strata rock texture tracks contour lines
+      uv.setXY(i, (x + 1) * 0.5 + rx * 0.06, (z + 1) * 0.5 + h * 0.38);
     }
 
+    uv.needsUpdate = true;
     geo.computeVertexNormals();
 
-    // Bake realistic elevation + slope-based vertex colors (foothill forest -> rocky cliff -> alpine summit)
+    // Rich elevation + slope-based vertex colors multiplied with mountainRockMap for authentic cliffs
     const norm = geo.getAttribute('normal');
     const colors = new Float32Array(pos.count * 3);
     const colBase = new THREE.Color();
-    const colForest = new THREE.Color(0x344c29); // Lush deep olive-pine foothill
-    const colScrub = new THREE.Color(0x4d5e37); // Mediterranean mountain scrub
-    const colVolcanic = new THREE.Color(0x6d5f50); // Weathered ochre/basalt cliff slope
-    const colRock = new THREE.Color(0x787b82); // Cool granite high ridge
-    const colPeak = new THREE.Color(0x9ea2aa); // Sunlit pale mineral summit highlight
+    const colValleyGreen = new THREE.Color(0x4b5c34); // Dry coastal olive & acacia foothills
+    const colDryScrub = new THREE.Color(0x6e6c45); // Sun-baked highland scrub
+    const colTerracotta = new THREE.Color(0x8c6e54); // Warm volcanic tuff & ochre cliffs
+    const colBasalt = new THREE.Color(0x615d5a); // Dark weathered Atlantic basalt rock
+    const colRidgeLight = new THREE.Color(0xa6a098); // Sunlit mineral granite crest
 
     for (let i = 0; i < pos.count; i++) {
       const y = Math.max(0, pos.getY(i));
-      const ny = Math.max(0, Math.min(1, norm.getY(i))); // 1 = flat, 0 = vertical cliff
+      const ny = Math.max(0, Math.min(1, norm.getY(i)));
       const steepness = 1 - ny;
-      const alt = Math.min(1, y / 0.92);
+      const alt = Math.min(1, y / 0.96);
 
-      // Start with lush forested base blending to olive scrub with altitude
-      colBase.copy(colForest).lerp(colScrub, Math.min(1, alt * 1.7));
-      // Exposed rock on steeper cliff faces and mid-upper elevations
-      const rockMix = Math.min(1, Math.max(0, (alt - 0.22) * 1.35 + steepness * 1.25));
-      colBase.lerp(colVolcanic, rockMix * 0.68);
-      if (alt > 0.45) {
-        const highMix = Math.min(1, (alt - 0.45) * 1.9);
-        colBase.lerp(colRock, highMix * 0.72);
+      colBase.copy(colValleyGreen).lerp(colDryScrub, Math.min(1, alt * 1.9));
+      // Steep cliffs expose bare volcanic rock even at lower elevations!
+      const cliffMask = Math.min(1, Math.max(0, steepness * 2.15 + (alt - 0.18) * 1.35));
+      colBase.lerp(colTerracotta, cliffMask * 0.72);
+      if (steepness > 0.34 || alt > 0.38) {
+        const basaltMix = Math.min(1, Math.max(0, (steepness - 0.25) * 1.9 + (alt - 0.35) * 1.2));
+        colBase.lerp(colBasalt, basaltMix * 0.65);
       }
-      if (alt > 0.74) {
-        const peakMix = Math.min(1, (alt - 0.74) * 3.1);
-        colBase.lerp(colPeak, peakMix * 0.55);
+      if (alt > 0.68) {
+        const peakMix = Math.min(1, (alt - 0.68) * 2.8);
+        colBase.lerp(colRidgeLight, peakMix * 0.58);
       }
 
-      // Subtle micro-variation so slopes never look uniform
-      const micro = 0.94 + 0.12 * Math.sin(pos.getX(i) * 19 + pos.getZ(i) * 17 + seed);
-      colors[i * 3] = Math.min(1, colBase.r * micro);
-      colors[i * 3 + 1] = Math.min(1, colBase.g * micro);
-      colors[i * 3 + 2] = Math.min(1, colBase.b * micro);
+      const ao = Math.max(0.62, Math.min(1.12, creviceAO[i]));
+      const micro = 0.94 + 0.12 * Math.sin(pos.getX(i) * 27 + pos.getZ(i) * 23 + seed);
+      colors[i * 3] = Math.min(1, colBase.r * ao * micro);
+      colors[i * 3 + 1] = Math.min(1, colBase.g * ao * micro);
+      colors[i * 3 + 2] = Math.min(1, colBase.b * ao * micro);
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -3255,7 +3561,10 @@ export function buildRoadSign(type: SignType, textures: ProceduralTexturePack): 
     type === 'ROUNDABOUT_AHEAD' ||
     type === 'CROSSROAD' ||
     type === 'T_JUNCTION_RIGHT' ||
-    type === 'T_JUNCTION_LEFT'
+    type === 'T_JUNCTION_LEFT' ||
+    type === 'CURVE_RIGHT' ||
+    type === 'CURVE_LEFT' ||
+    type === 'CURVE_S'
   ) {
     backGeo = new THREE.CylinderGeometry(signSize * 0.52, signSize * 0.52, 0.025, 3);
     backGeo.rotateX(Math.PI / 2);
@@ -3426,16 +3735,18 @@ export function buildRoundaboutIsland(
   return group;
 }
 
+
 /**
  * Composite 7-part Traffic Light Gantry (vertical pole on right sidewalk + overhead arm +
- * primary vertical 3-lens signal head + overhead signal head + pedestrian crossing box).
+ * high-contrast primary vertical 3-lens LED signal head + overhead signal head + pedestrian box).
  * Faces +Z toward the approaching player.
  */
 export function buildTrafficLightGantry(): TrafficLightRig {
   const root = new THREE.Group();
 
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.42, metalness: 0.72 });
-  const housingMat = new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.65, metalness: 0.25 });
+  const housingMat = new THREE.MeshStandardMaterial({ color: 0x090c11, roughness: 0.92, metalness: 0.08 });
+  const rimFrameMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.55, metalness: 0.05 });
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.45, metalness: 0.1 });
 
   // Vertical mast on right sidewalk (local x = 0; gantry placed at x = 5.4)
@@ -3456,38 +3767,70 @@ export function buildTrafficLightGantry(): TrafficLightRig {
   arm.castShadow = true;
   root.add(arm);
 
-  // Dynamic lens materials
-  const redMat = new THREE.MeshStandardMaterial({
-    color: 0x3b0d0d,
-    emissive: 0xff1f1f,
-    emissiveIntensity: 0.05,
-    roughness: 0.18,
+  // Un-tonemapped vivid pure LED lens materials (immune to ACESFilmic desaturation & daylight glare!)
+  const redMat = new THREE.MeshBasicMaterial({ color: 0x1c0709, toneMapped: false });
+  const amberMat = new THREE.MeshBasicMaterial({ color: 0x1d1504, toneMapped: false });
+  const greenMat = new THREE.MeshBasicMaterial({ color: 0x051a0f, toneMapped: false });
+
+  // Additive radial LED halo sprites for instant long-range daylight & night legibility
+  const glowTex = getTrafficSignalGlowTexture();
+  const redGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xff1624,
+    transparent: true,
+    opacity: 0.85,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
   });
-  const amberMat = new THREE.MeshStandardMaterial({
-    color: 0x422a06,
-    emissive: 0xffb300,
-    emissiveIntensity: 0.05,
-    roughness: 0.18,
+  const amberGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0xffc000,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
   });
-  const greenMat = new THREE.MeshStandardMaterial({
-    color: 0x0b3620,
-    emissive: 0x10e56e,
-    emissiveIntensity: 2.2,
-    roughness: 0.18,
+  const greenGlowMat = new THREE.SpriteMaterial({
+    map: glowTex,
+    color: 0x00f062,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
   });
+
+  const redHalos: THREE.Sprite[] = [];
+  const amberHalos: THREE.Sprite[] = [];
+  const greenHalos: THREE.Sprite[] = [];
 
   const createSignalHead = (scale = 1): THREE.Group => {
     const head = new THREE.Group();
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.46 * scale, 1.24 * scale, 0.34 * scale), housingMat);
+
+    // Subtle European high-contrast light backplate rim behind dark matte housing
+    const backplate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.58 * scale, 1.44 * scale, 0.05 * scale),
+      rimFrameMat
+    );
+    backplate.position.set(0, 0, -0.14 * scale);
+    head.add(backplate);
+
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5 * scale, 1.34 * scale, 0.34 * scale),
+      housingMat
+    );
     box.castShadow = true;
     head.add(box);
 
-    const lensGeo = new THREE.CircleGeometry(0.14 * scale, 18);
+    const lensGeo = new THREE.CircleGeometry(0.165 * scale, 22);
+    const bezelGeo = new THREE.RingGeometry(0.162 * scale, 0.188 * scale, 22);
     const visorGeo = new THREE.CylinderGeometry(
-      0.16 * scale,
-      0.16 * scale,
-      0.22 * scale,
-      14,
+      0.185 * scale,
+      0.185 * scale,
+      0.27 * scale,
+      16,
       1,
       true,
       0,
@@ -3496,68 +3839,78 @@ export function buildTrafficLightGantry(): TrafficLightRig {
     visorGeo.rotateZ(Math.PI / 2);
     visorGeo.rotateY(Math.PI / 2);
 
-    const specs: Array<{ y: number; mat: THREE.MeshStandardMaterial }> = [
-      { y: 0.38 * scale, mat: redMat },
-      { y: 0, mat: amberMat },
-      { y: -0.38 * scale, mat: greenMat },
+    const specs: Array<{
+      y: number;
+      mat: THREE.MeshBasicMaterial;
+      glowMat: THREE.SpriteMaterial;
+      bucket: THREE.Sprite[];
+    }> = [
+      { y: 0.42 * scale, mat: redMat, glowMat: redGlowMat, bucket: redHalos },
+      { y: 0, mat: amberMat, glowMat: amberGlowMat, bucket: amberHalos },
+      { y: -0.42 * scale, mat: greenMat, glowMat: greenGlowMat, bucket: greenHalos },
     ];
 
     for (const sp of specs) {
       const lens = new THREE.Mesh(lensGeo, sp.mat);
-      lens.position.set(0, sp.y, 0.175 * scale);
+      lens.position.set(0, sp.y, 0.178 * scale);
       head.add(lens);
 
+      const bezel = new THREE.Mesh(bezelGeo, housingMat);
+      bezel.position.set(0, sp.y, 0.182 * scale);
+      head.add(bezel);
+
+      const halo = new THREE.Sprite(sp.glowMat);
+      halo.position.set(0, sp.y, 0.215 * scale);
+      halo.scale.set(0.66 * scale, 0.66 * scale, 1);
+      head.add(halo);
+      sp.bucket.push(halo);
+
       const visor = new THREE.Mesh(visorGeo, housingMat);
-      visor.position.set(0, sp.y + 0.03 * scale, 0.25 * scale);
+      visor.position.set(0, sp.y + 0.03 * scale, 0.27 * scale);
       head.add(visor);
     }
     return head;
   };
 
   // Overhead primary signal head (centered directly over right lane)
-  const overheadHead = createSignalHead(1.12);
+  const overheadHead = createSignalHead(1.16);
   overheadHead.position.set(-3.0, 5.18, 0.22);
   root.add(overheadHead);
 
   // Side pole repeater signal head (at eye-level for cockpit view!)
-  const sideHead = createSignalHead(0.9);
-  sideHead.position.set(-0.28, 3.05, 0.22);
+  const sideHead = createSignalHead(0.94);
+  sideHead.position.set(-0.28, 3.08, 0.22);
   root.add(sideHead);
 
-  // Pedestrian signal indicator box
-  const pedRedMat = new THREE.MeshStandardMaterial({
-    color: 0x450a0a,
-    emissive: 0xff2222,
-    emissiveIntensity: 1.5,
-  });
-  const pedGreenMat = new THREE.MeshStandardMaterial({
-    color: 0x064e3b,
-    emissive: 0x22c55e,
-    emissiveIntensity: 0.05,
-  });
+  // Pedestrian signal indicator box (also un-tonemapped high contrast!)
+  const pedRedMat = new THREE.MeshBasicMaterial({ color: 0xff1624, toneMapped: false });
+  const pedGreenMat = new THREE.MeshBasicMaterial({ color: 0x051a0f, toneMapped: false });
 
   const pedBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.52, 0.2), housingMat);
   pedBox.position.set(-0.14, 2.2, 0.12);
   root.add(pedBox);
 
-  const pedR = new THREE.Mesh(new THREE.CircleGeometry(0.065, 12), pedRedMat);
+  const pedR = new THREE.Mesh(new THREE.CircleGeometry(0.072, 14), pedRedMat);
   pedR.position.set(-0.14, 2.31, 0.225);
-  const pedG = new THREE.Mesh(new THREE.CircleGeometry(0.065, 12), pedGreenMat);
+  const pedG = new THREE.Mesh(new THREE.CircleGeometry(0.072, 14), pedGreenMat);
   pedG.position.set(-0.14, 2.09, 0.225);
   root.add(pedR, pedG);
 
   const setState = (state: TrafficLightState) => {
-    redMat.emissiveIntensity = state === 'red' ? 3.2 : 0.04;
-    redMat.color.setHex(state === 'red' ? 0xff4040 : 0x3b0d0d);
+    const isRed = state === 'red';
+    const isAmber = state === 'amber';
+    const isGreen = state === 'green';
 
-    amberMat.emissiveIntensity = state === 'amber' ? 3.2 : 0.04;
-    amberMat.color.setHex(state === 'amber' ? 0xffc830 : 0x422a06);
+    redMat.color.setHex(isRed ? 0xff1722 : 0x1c0709);
+    amberMat.color.setHex(isAmber ? 0xffbe00 : 0x1d1504);
+    greenMat.color.setHex(isGreen ? 0x00ef5c : 0x051a0f);
 
-    greenMat.emissiveIntensity = state === 'green' ? 2.8 : 0.04;
-    greenMat.color.setHex(state === 'green' ? 0x22f082 : 0x0b3620);
+    for (const h of redHalos) h.visible = isRed;
+    for (const h of amberHalos) h.visible = isAmber;
+    for (const h of greenHalos) h.visible = isGreen;
 
-    pedRedMat.emissiveIntensity = state === 'red' ? 0.05 : 2.0;
-    pedGreenMat.emissiveIntensity = state === 'red' ? 2.2 : 0.05;
+    pedRedMat.color.setHex(isRed ? 0x1c0709 : 0xff1722);
+    pedGreenMat.color.setHex(isRed ? 0x00ef5c : 0x051a0f);
   };
 
   setState('green');
@@ -4073,11 +4426,27 @@ export function buildRealisticPerson(
 export function animateRealisticPerson(
   rig: PedestrianRig,
   walkPhase: number,
-  mode: 'idle' | 'walk' | 'cuffed_walk' | 'cuffed_idle' | 'reach_door' | 'write_ticket' | 'traffic_stop'
+  mode: 'idle' | 'walk' | 'cuffed_walk' | 'cuffed_idle' | 'reach_door' | 'write_ticket' | 'traffic_stop' | 'fallen'
 ): void {
+  if (mode === 'fallen') {
+    // Sprawled ragdoll knockdown pose on asphalt / sidewalk
+    rig.leftLeg.rotation.set(0.28, 0.18, 0.22);
+    rig.rightLeg.rotation.set(-0.22, -0.15, -0.26);
+    rig.leftKnee.rotation.x = 0.52;
+    rig.rightKnee.rotation.x = 0.28;
+    rig.leftArm.rotation.set(-0.65, 0.22, 0.95);
+    rig.rightArm.rotation.set(0.42, -0.25, -1.08);
+    rig.leftElbow.rotation.x = -0.45;
+    rig.rightElbow.rotation.x = -0.55;
+    rig.torso.position.y = 0.92;
+    rig.torso.rotation.set(0.08, 0.12, 0.14);
+    rig.headGroup.rotation.set(-0.22, 0.32, 0.18);
+    return;
+  }
+
   if (mode === 'idle') {
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
+    rig.leftLeg.rotation.set(0, 0, 0);
+    rig.rightLeg.rotation.set(0, 0, 0);
     rig.leftKnee.rotation.x = 0.04;
     rig.rightKnee.rotation.x = 0.04;
     rig.leftArm.rotation.set(0.04, 0, 0.06);
@@ -4086,40 +4455,39 @@ export function animateRealisticPerson(
     rig.rightElbow.rotation.x = -0.14;
     rig.torso.position.y = 0.92;
     rig.torso.rotation.set(0, 0, 0);
-    rig.headGroup.rotation.x = 0;
+    rig.headGroup.rotation.set(0, 0, 0);
     return;
   }
 
   if (mode === 'walk' || mode === 'cuffed_walk') {
     const stride = Math.sin(walkPhase);
     const amp = mode === 'cuffed_walk' ? 0.42 : 0.56;
-    rig.leftLeg.rotation.x = stride * amp;
-    rig.rightLeg.rotation.x = -stride * amp;
+    rig.leftLeg.rotation.set(stride * amp, 0, 0);
+    rig.rightLeg.rotation.set(-stride * amp, 0, 0);
     rig.leftKnee.rotation.x = Math.max(0.06, -Math.cos(walkPhase) * 0.55 + 0.16);
     rig.rightKnee.rotation.x = Math.max(0.06, Math.cos(walkPhase) * 0.55 + 0.16);
     rig.torso.position.y = 0.92 + Math.abs(Math.sin(walkPhase)) * 0.032;
-    rig.torso.rotation.y = stride * 0.06;
-    rig.torso.rotation.x = 0;
+    rig.torso.rotation.set(0, stride * 0.06, 0);
 
     if (mode === 'cuffed_walk') {
       rig.leftArm.rotation.set(0.46, 0, -0.22);
       rig.rightArm.rotation.set(0.46, 0, 0.22);
       rig.leftElbow.rotation.x = -0.62;
       rig.rightElbow.rotation.x = -0.62;
-      rig.headGroup.rotation.x = 0.16;
+      rig.headGroup.rotation.set(0.16, 0, 0);
     } else {
       rig.leftArm.rotation.set(-stride * 0.44, 0, 0.05);
       rig.rightArm.rotation.set(stride * 0.44, 0, -0.05);
       rig.leftElbow.rotation.x = -0.22 - Math.max(0, stride) * 0.28;
       rig.rightElbow.rotation.x = -0.22 - Math.max(0, -stride) * 0.28;
-      rig.headGroup.rotation.x = 0;
+      rig.headGroup.rotation.set(0, 0, 0);
     }
     return;
   }
 
   if (mode === 'cuffed_idle') {
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
+    rig.leftLeg.rotation.set(0, 0, 0);
+    rig.rightLeg.rotation.set(0, 0, 0);
     rig.leftKnee.rotation.x = 0.05;
     rig.rightKnee.rotation.x = 0.05;
     rig.leftArm.rotation.set(0.48, 0, -0.24);
@@ -4128,13 +4496,13 @@ export function animateRealisticPerson(
     rig.rightElbow.rotation.x = -0.65;
     rig.torso.position.y = 0.92;
     rig.torso.rotation.set(0, 0, 0);
-    rig.headGroup.rotation.x = 0.2;
+    rig.headGroup.rotation.set(0.2, 0, 0);
     return;
   }
 
   if (mode === 'reach_door') {
-    rig.leftLeg.rotation.x = -0.1;
-    rig.rightLeg.rotation.x = 0.1;
+    rig.leftLeg.rotation.set(-0.1, 0, 0);
+    rig.rightLeg.rotation.set(0.1, 0, 0);
     rig.leftKnee.rotation.x = 0.12;
     rig.rightKnee.rotation.x = 0.12;
     rig.rightArm.rotation.set(-1.12, 0, -0.08);
@@ -4143,13 +4511,13 @@ export function animateRealisticPerson(
     rig.leftElbow.rotation.x = -0.45;
     rig.torso.position.y = 0.91;
     rig.torso.rotation.set(0.08, 0, 0);
-    rig.headGroup.rotation.x = 0.05;
+    rig.headGroup.rotation.set(0.05, 0, 0);
     return;
   }
 
   if (mode === 'write_ticket') {
-    rig.leftLeg.rotation.x = 0;
-    rig.rightLeg.rotation.x = 0;
+    rig.leftLeg.rotation.set(0, 0, 0);
+    rig.rightLeg.rotation.set(0, 0, 0);
     rig.leftKnee.rotation.x = 0.04;
     rig.rightKnee.rotation.x = 0.04;
     rig.leftArm.rotation.set(-0.72, 0.25, 0.15);
@@ -4159,14 +4527,14 @@ export function animateRealisticPerson(
     rig.rightElbow.rotation.x = -0.88 + scribble * 0.5;
     rig.torso.position.y = 0.92;
     rig.torso.rotation.set(0, 0, 0);
-    rig.headGroup.rotation.x = 0.22;
+    rig.headGroup.rotation.set(0.22, 0, 0);
     return;
   }
 
   if (mode === 'traffic_stop') {
     // Officer 2 firmly planted, left arm raised palm-forward STOP, right arm waving glowing traffic baton!
-    rig.leftLeg.rotation.x = -0.08;
-    rig.rightLeg.rotation.x = 0.08;
+    rig.leftLeg.rotation.set(-0.08, 0, 0);
+    rig.rightLeg.rotation.set(0.08, 0, 0);
     rig.leftKnee.rotation.x = 0.08;
     rig.rightKnee.rotation.x = 0.08;
     const wave = Math.sin(walkPhase * 3.4);
@@ -4371,10 +4739,10 @@ export function buildPolicePatrolCar(textures: ProceduralTexturePack): PolicePat
   // Tinted windshield, rear tailgate glass & side windows
   const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.62, 0.06), glassMat);
   windshield.position.set(0, 1.28, -0.9);
-  windshield.rotation.x = -0.66;
+  windshield.rotation.x = 0.66;
   const rearGlass = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.56, 0.06), glassMat);
   rearGlass.position.set(0, 1.27, 1.74);
-  rearGlass.rotation.x = 0.62;
+  rearGlass.rotation.x = -0.62;
   bodyGroup.add(windshield, rearGlass);
 
   // Matte black rugged wheel-arch flare cladding & side skirts
@@ -5007,3 +5375,307 @@ export function buildRoadworkBarrier(): { group: THREE.Group; beaconMat: THREE.M
 
   return { group, beaconMat };
 }
+
+/**
+ * Real-time automotive sheet-metal crumpling ("chapa batida"):
+ * Indents body mesh vertices inward at the exact local impact point with metallic fold creases
+ * and bare-metal scrape darkening in the crushed zone, storing original geometry for instant restore.
+ */
+export function deformVehicleSheetMetal(
+  mesh: THREE.Mesh | undefined,
+  localImpact: THREE.Vector3,
+  inwardDir: THREE.Vector3,
+  radius: number,
+  depth: number
+): void {
+  if (!mesh || !mesh.geometry) return;
+  const geo = mesh.geometry as THREE.BufferGeometry;
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (!posAttr) return;
+
+  if (!geo.userData._origPos) {
+    geo.userData._origPos = new Float32Array(posAttr.array as Float32Array);
+  }
+  const origPos = geo.userData._origPos as Float32Array;
+
+  let colorAttr = geo.attributes.color as THREE.BufferAttribute | undefined;
+  if (!colorAttr) {
+    const colors = new Float32Array(posAttr.count * 3);
+    colors.fill(1.0);
+    colorAttr = new THREE.BufferAttribute(colors, 3);
+    geo.setAttribute('color', colorAttr);
+    const mat = mesh.material;
+    if (Array.isArray(mat)) {
+      mat.forEach((m) => {
+        if ('vertexColors' in m) {
+          (m as THREE.MeshStandardMaterial).vertexColors = true;
+          m.needsUpdate = true;
+        }
+      });
+    } else if (mat && 'vertexColors' in mat) {
+      (mat as THREE.MeshStandardMaterial).vertexColors = true;
+      mat.needsUpdate = true;
+    }
+  }
+
+  const rSq = radius * radius;
+  const dirLen = inwardDir.length() || 1;
+  const dxDir = inwardDir.x / dirLen;
+  const dyDir = inwardDir.y / dirLen;
+  const dzDir = inwardDir.z / dirLen;
+  let modified = false;
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const vx = posAttr.getX(i);
+    const vy = posAttr.getY(i);
+    const vz = posAttr.getZ(i);
+
+    const ox = vx - localImpact.x;
+    const oy = vy - localImpact.y;
+    const oz = vz - localImpact.z;
+    const distSq = ox * ox + oy * oy + oz * oz;
+    if (distSq >= rSq) continue;
+
+    const dist = Math.sqrt(distSq);
+    const t = 1 - dist / radius;
+    const falloff = t * t;
+
+    // Sharp automotive sheet-metal buckle ridges instead of smooth rubbery dent
+    const crease =
+      0.72 +
+      0.28 * Math.sin(vx * 13.5 + vz * 11.2) * Math.cos(vy * 15.0 - vx * 6.5);
+    const push = depth * falloff * crease;
+    // Slight outward lip/rim buckle near the edge of the dent
+    const lipOut = t > 0.15 && t < 0.45 ? 0.018 * depth * Math.sin((t - 0.15) * Math.PI / 0.3) : 0;
+
+    let nx = vx + dxDir * push + (ox / (dist + 0.08)) * lipOut;
+    let ny = vy + dyDir * push + falloff * 0.035 * Math.sin(vx * 11 + vz * 9);
+    let nz = vz + dzDir * push + (oz / (dist + 0.08)) * lipOut;
+
+    // Clamp max cumulative crumple per vertex so hull never collapses inside-out
+    const origX = origPos[i * 3];
+    const origY = origPos[i * 3 + 1];
+    const origZ = origPos[i * 3 + 2];
+    const maxDent = 0.42;
+    const curDx = nx - origX;
+    const curDy = ny - origY;
+    const curDz = nz - origZ;
+    const curMag = Math.hypot(curDx, curDy, curDz);
+    if (curMag > maxDent) {
+      const s = maxDent / curMag;
+      nx = origX + curDx * s;
+      ny = origY + curDy * s;
+      nz = origZ + curDz * s;
+    }
+
+    posAttr.setXYZ(i, nx, ny, nz);
+
+    // Metallic paint scrape & dark crease shading right inside the dented sheet metal
+    const scrapeDark = Math.max(0.38, 1 - falloff * 0.62);
+    const prevR = colorAttr.getX(i);
+    const prevG = colorAttr.getY(i);
+    const prevB = colorAttr.getZ(i);
+    colorAttr.setXYZ(
+      i,
+      Math.min(prevR, scrapeDark),
+      Math.min(prevG, scrapeDark * 0.98),
+      Math.min(prevB, scrapeDark * 0.96)
+    );
+    modified = true;
+  }
+
+  if (modified) {
+    posAttr.needsUpdate = true;
+    colorAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+}
+
+/**
+ * Restores a dented vehicle body mesh back to its pristine factory sheet-metal shape & finish.
+ */
+export function restoreVehicleSheetMetal(mesh: THREE.Mesh | undefined): void {
+  if (!mesh || !mesh.geometry) return;
+  const geo = mesh.geometry as THREE.BufferGeometry;
+  const origPos = geo.userData._origPos as Float32Array | undefined;
+  const posAttr = geo.attributes.position as THREE.BufferAttribute | undefined;
+  if (origPos && posAttr) {
+    (posAttr.array as Float32Array).set(origPos);
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  const colorAttr = geo.attributes.color as THREE.BufferAttribute | undefined;
+  if (colorAttr) {
+    (colorAttr.array as Float32Array).fill(1.0);
+    colorAttr.needsUpdate = true;
+  }
+}
+
+export type DetachedCarPartKind =
+  | 'bumper'
+  | 'fender_sheet'
+  | 'hood_sheet'
+  | 'wing_mirror'
+  | 'hubcap'
+  | 'glass_shard'
+  | 'spark_streak';
+
+/**
+ * Builds recognizable, realistic bent/broken automotive parts (twisted bumper cover, creased sheet-metal
+ * fender/hood panel, side wing mirror, 5-spoke alloy hubcap, jagged triangular glass splinter, spark streak)
+ * so collisions NEVER look like tiny blocky cubes scattering!
+ */
+export function buildDetachedCarPart(
+  kind: DetachedCarPartKind,
+  paintHex: number
+): THREE.Group {
+  const group = new THREE.Group();
+
+  const makePaintSheetMat = () =>
+    new THREE.MeshPhysicalMaterial({
+      color: paintHex,
+      metalness: 0.58,
+      roughness: 0.34,
+      clearcoat: 0.65,
+      side: THREE.DoubleSide,
+    });
+
+  if (kind === 'bumper') {
+    // Curved, twisted automotive bumper fascia with recessed lower air-intake grille & scraped plastic trim
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x1e242c,
+      roughness: 0.68,
+      metalness: 0.14,
+      side: THREE.DoubleSide,
+    });
+    const paintMat = makePaintSheetMat();
+
+    const shellGeo = new THREE.PlaneGeometry(1.52, 0.30, 12, 3);
+    const p = shellGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) {
+      const vx = p.getX(i);
+      const vy = p.getY(i);
+      const nx = vx / 0.76; // -1..1
+      // Authentic wrap-around automotive bumper curvature + crash twist/kink on one side
+      const wrapZ = nx * nx * 0.28;
+      const crashKink = nx > 0.15 ? (nx - 0.15) * 0.14 * Math.sin(nx * 5) : 0;
+      const twistY = nx * 0.06;
+      const lipZ = vy < -0.08 ? 0.04 : 0;
+      p.setXYZ(i, vx, vy + twistY, wrapZ + crashKink + lipZ);
+    }
+    shellGeo.computeVertexNormals();
+    const shell = new THREE.Mesh(shellGeo, paintMat);
+    shell.castShadow = true;
+
+    const lowerLipGeo = new THREE.PlaneGeometry(1.16, 0.12, 8, 2);
+    const lp = lowerLipGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < lp.count; i++) {
+      const vx = lp.getX(i);
+      const nx = vx / 0.58;
+      lp.setZ(i, nx * nx * 0.14 - 0.015);
+    }
+    lowerLipGeo.computeVertexNormals();
+    const lowerGrille = new THREE.Mesh(lowerLipGeo, trimMat);
+    lowerGrille.position.set(0, -0.075, 0.01);
+
+    group.add(shell, lowerGrille);
+    return group;
+  }
+
+  if (kind === 'fender_sheet' || kind === 'hood_sheet') {
+    // Thin, organically bent & creased sheet-metal panel (fender arch or torn hood corner)
+    const w = kind === 'hood_sheet' ? 0.84 : 0.66;
+    const h = kind === 'hood_sheet' ? 0.58 : 0.36;
+    const geo = new THREE.PlaneGeometry(w, h, 8, 5);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const foldAngle = 0.25 + Math.random() * 0.35;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      // Irregular torn outline + realistic sharp metallic bend/crease across the middle
+      const tearX = vx * (1 + 0.12 * Math.sin(vy * 9.5 + vx * 5.0));
+      const tearY = vy * (1 + 0.12 * Math.cos(vx * 8.2));
+      const bendZ =
+        Math.abs(vx) * foldAngle +
+        Math.sin(vx * 7.5 + vy * 6.0) * 0.055 +
+        (kind === 'fender_sheet' ? -Math.pow(vx / (w * 0.5), 2) * 0.09 : 0);
+      pos.setXYZ(i, tearX, tearY, bendZ);
+    }
+    geo.computeVertexNormals();
+    const sheet = new THREE.Mesh(geo, makePaintSheetMat());
+    sheet.castShadow = true;
+    group.add(sheet);
+    return group;
+  }
+
+  if (kind === 'wing_mirror') {
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.65, metalness: 0.15 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.08, metalness: 0.92 });
+    const paintMat = makePaintSheetMat();
+
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.025, 0.13, 8), trimMat);
+    stalk.rotation.z = Math.PI / 2;
+    stalk.position.set(-0.07, -0.01, 0);
+
+    const housing = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), paintMat);
+    housing.scale.set(1.25, 0.72, 0.68);
+    housing.position.set(0.03, 0.01, 0);
+
+    const mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.095), glassMat);
+    mirrorGlass.position.set(0.03, 0.01, 0.056);
+
+    group.add(stalk, housing, mirrorGlass);
+    return group;
+  }
+
+  if (kind === 'hubcap') {
+    const alloyMat = new THREE.MeshStandardMaterial({ color: 0xd4dce6, roughness: 0.24, metalness: 0.85 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e2530, roughness: 0.55, metalness: 0.4 });
+    const outerRim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.028, 8, 20), alloyMat);
+    const backing = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.022, 18), darkMat);
+    backing.rotation.x = Math.PI / 2;
+    const centerCap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.035, 12), alloyMat);
+    centerCap.rotation.x = Math.PI / 2;
+    group.add(outerRim, backing, centerCap);
+    for (let s = 0; s < 5; s++) {
+      const a = (s * Math.PI * 2) / 5;
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.21, 0.024), alloyMat);
+      spoke.position.set(Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.008);
+      spoke.rotation.z = a - Math.PI / 2;
+      group.add(spoke);
+    }
+    return group;
+  }
+
+  if (kind === 'glass_shard') {
+    // Sharp, thin irregular triangular safety-glass splinter (NEVER a thick cube!)
+    const s = 0.065 + Math.random() * 0.085;
+    const triGeo = new THREE.BufferGeometry();
+    const verts = new Float32Array([
+      -s * 0.65, -s * 0.35, 0,
+      s * 0.85, -s * 0.18, 0,
+      -s * 0.12, s * 0.92, 0,
+    ]);
+    triGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    triGeo.computeVertexNormals();
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      roughness: 0.08,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+    });
+    const shard = new THREE.Mesh(triGeo, glassMat);
+    group.add(shard);
+    return group;
+  }
+
+  // 'spark_streak': ultra-thin glowing orange/gold metallic impact spark
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+  const streak = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.003, 0.32, 5), sparkMat);
+  streak.rotation.x = Math.PI / 2;
+  group.add(streak);
+  return group;
+}
+

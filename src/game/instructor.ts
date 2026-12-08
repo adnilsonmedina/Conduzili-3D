@@ -2075,6 +2075,24 @@ export class DrivingInstructor {
           actionHint: 'Entroncamento à Esquerda · Precaução',
           mood: 'guide',
         };
+      case 'CURVE_RIGHT':
+        return {
+          text: 'Atenção, curva perigosa à direita à frente: reduz a velocidade antes de entrar na curva, vira suavemente à direita e mantém-te sempre na tua faixa sem pisar a linha divisória.',
+          actionHint: 'Curva à Direita · Reduzir antes de entrar',
+          mood: 'warning',
+        };
+      case 'CURVE_LEFT':
+        return {
+          text: 'Curva perigosa à esquerda à frente: abranda antes do ponto de viragem, acompanha a curva pela tua direita e não cortes pela contramão.',
+          actionHint: 'Curva à Esquerda · Manter faixa direita',
+          mood: 'warning',
+        };
+      case 'CURVE_S':
+        return {
+          text: 'Sucessão de curvas em S à frente: modera a velocidade, faz transições suaves no volante e nunca ultrapasses em curvas de visibilidade reduzida.',
+          actionHint: 'Curva e Contracurva · Direção progressiva',
+          mood: 'warning',
+        };
       case 'NO_HORN':
         return {
           text: 'Sinal de proibição de sinais sonoros: não uses a buzina neste troço, porque o Código de Estrada proíbe sinais sonoros aqui salvo perigo iminente.',

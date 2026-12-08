@@ -2,6 +2,7 @@ import { speedToSignType } from './countries';
 import type {
   CountryCodeConfig,
   ParkingZone,
+  RoadCurveSegment,
   RouteDefinition,
   SignPlacement,
   SpeedZone,
@@ -15,6 +16,9 @@ export type TeacherModuleKind =
   | 'crossroad_yield'
   | 't_right'
   | 't_left'
+  | 'curve_right'
+  | 'curve_left'
+  | 'curve_s'
   | 'crosswalk'
   | 'school_zone'
   | 'roadworks'
@@ -25,6 +29,7 @@ export type TeacherTrafficLevel = TrafficDensityLevel;
 export type TeacherCameraMode = 'chase' | 'aerial' | 'orbit' | 'cockpit';
 export type TeacherRoundaboutSize = 'compact' | 'standard' | 'large';
 export type TeacherPedestrianSpeed = 'slow' | 'normal' | 'fast';
+export type TeacherCurveSharpness = 'gentle' | 'moderate' | 'sharp';
 
 export interface TeacherNodeConfig {
   customTitle?: string;
@@ -39,6 +44,8 @@ export interface TeacherNodeConfig {
   priorityFromRight?: boolean;
   pedestrianSpeed?: TeacherPedestrianSpeed;
   pedestrianDir?: 1 | -1;
+  curveSharpness?: TeacherCurveSharpness;
+  curveGuardrail?: boolean;
 }
 
 export interface ResolvedTeacherNodeConfig {
@@ -54,6 +61,8 @@ export interface ResolvedTeacherNodeConfig {
   priorityFromRight: boolean;
   pedestrianSpeed: TeacherPedestrianSpeed;
   pedestrianDir: 1 | -1;
+  curveSharpness: TeacherCurveSharpness;
+  curveGuardrail: boolean;
 }
 
 export interface TeacherLessonModule {
@@ -73,7 +82,7 @@ export interface TeacherModuleCatalogItem {
   kind: TeacherModuleKind;
   name: string;
   shortName: string;
-  category: 'Interseções' | 'Prioridade e Peões' | 'Manobras e Zonas';
+  category: 'Interseções' | 'Curvas e Traçado' | 'Prioridade e Peões' | 'Manobras e Zonas';
   description: string;
   teachingGoal: string;
   recommendedCamera: TeacherCameraMode;
@@ -120,6 +129,12 @@ export const TEACHER_PED_SPEED_LABELS: Record<TeacherPedestrianSpeed, string> = 
   slow: 'Lento',
   normal: 'Normal',
   fast: 'Rápido',
+};
+
+export const TEACHER_CURVE_SHARPNESS_LABELS: Record<TeacherCurveSharpness, string> = {
+  gentle: 'Suave',
+  moderate: 'Moderada',
+  sharp: 'Acentuada',
 };
 
 export const TEACHER_MODULE_CATALOG: TeacherModuleCatalogItem[] = [
@@ -188,6 +203,39 @@ export const TEACHER_MODULE_CATALOG: TeacherModuleCatalogItem[] = [
     recommendedCamera: 'aerial',
     segmentLengthM: 175,
     accentClass: 'text-amber-200',
+  },
+  {
+    kind: 'curve_right',
+    name: 'Curva Perigosa à Direita',
+    shortName: 'Curva Dir.',
+    category: 'Curvas e Traçado',
+    description: 'Curva suave ou acentuada à direita com sinal A1a, balizas refletoras e rails opcionais.',
+    teachingGoal: 'Reduzir a velocidade antes da entrada, manter a trajetória na faixa direita e não pisar a linha central.',
+    recommendedCamera: 'chase',
+    segmentLengthM: 180,
+    accentClass: 'text-amber-300',
+  },
+  {
+    kind: 'curve_left',
+    name: 'Curva Perigosa à Esquerda',
+    shortName: 'Curva Esq.',
+    category: 'Curvas e Traçado',
+    description: 'Curva à esquerda com sinal A1b, placas de balizamento no exterior do ápice e proteção metálica.',
+    teachingGoal: 'Abrandar preventivamente antes da curva, acompanhar o arco pela direita e nunca cortar pela contramão.',
+    recommendedCamera: 'chase',
+    segmentLengthM: 180,
+    accentClass: 'text-amber-300',
+  },
+  {
+    kind: 'curve_s',
+    name: 'Curva e Contracurva (S)',
+    shortName: 'Curva em S',
+    category: 'Curvas e Traçado',
+    description: 'Sucessão de curvas em sentidos opostos (sinal A1c) com dupla linha contínua e balizas.',
+    teachingGoal: 'Controlar a velocidade, executar transições progressivas no volante e evitar travagens bruscas no ápice.',
+    recommendedCamera: 'aerial',
+    segmentLengthM: 220,
+    accentClass: 'text-orange-300',
   },
   {
     kind: 'crosswalk',
@@ -260,7 +308,15 @@ export function getDefaultSpeedForKind(
   country: CountryCodeConfig,
 ): number {
   const sp = country.speeds;
-  if (kind === 'roundabout' || kind === 'roadworks') return sp.roadworks;
+  if (
+    kind === 'roundabout' ||
+    kind === 'roadworks' ||
+    kind === 'curve_right' ||
+    kind === 'curve_left' ||
+    kind === 'curve_s'
+  ) {
+    return sp.roadworks;
+  }
   if (kind === 'school_zone') return sp.schoolZone;
   if (kind === 'no_overtake_lights') return sp.urbanSecondary;
   return sp.urbanDL;
@@ -284,6 +340,8 @@ export function getDefaultNodeConfig(
     priorityFromRight: kind !== 't_left',
     pedestrianSpeed: 'normal',
     pedestrianDir: -1,
+    curveSharpness: 'moderate',
+    curveGuardrail: true,
   };
 }
 
@@ -313,6 +371,8 @@ export function resolveNodeConfig(
     priorityFromRight: config?.priorityFromRight ?? def.priorityFromRight,
     pedestrianSpeed: config?.pedestrianSpeed ?? def.pedestrianSpeed,
     pedestrianDir: config?.pedestrianDir === 1 ? 1 : -1,
+    curveSharpness: config?.curveSharpness ?? def.curveSharpness,
+    curveGuardrail: config?.curveGuardrail ?? def.curveGuardrail,
   };
 }
 
@@ -352,6 +412,13 @@ export const TEACHER_LESSON_PRESETS: TeacherLessonPreset[] = [
     subtitle: 'Semáforo 2+2, entroncamento, linha contínua com médios e rotunda larga',
     lanesPerDirection: 2,
     kinds: ['crossroad_signal', 't_right', 'no_overtake_lights', 'roundabout'],
+  },
+  {
+    id: 'preset_curves_control',
+    title: 'Aula de Curvas e Trajetória',
+    subtitle: 'Curva à direita, curva à esquerda, curva em S com balizas e rotunda final',
+    lanesPerDirection: 1,
+    kinds: ['curve_right', 'curve_left', 'curve_s', 'roundabout'],
   },
 ];
 
@@ -478,6 +545,7 @@ export function buildTeacherLessonRoute(
   const roundabouts: RouteDefinition['roundabouts'] = [];
   const junctions: RouteDefinition['junctions'] = [];
   const parkingZones: ParkingZone[] = [];
+  const curves: RoadCurveSegment[] = [];
   const stations: BuiltTeacherStation[] = [];
 
   // Initial urban zone from z=20 to first segment start
@@ -1088,6 +1156,81 @@ export function buildTeacherLessonRoute(
         speedLimitKmh: zoneLimit,
         trafficLevel: cfg.trafficLevel,
       });
+    } else if (mod.kind === 'curve_right' || mod.kind === 'curve_left' || mod.kind === 'curve_s') {
+      const curveStartZ = segStartZ - 26;
+      const curveEndZ = segEndZ + 14;
+      const isS = mod.kind === 'curve_s';
+      const defaultTitle = isS
+        ? `Curva em S #${num}`
+        : mod.kind === 'curve_left'
+          ? `Curva à Esquerda #${num}`
+          : `Curva à Direita #${num}`;
+      const stationTitle = cfg.customTitle || defaultTitle;
+      const amplitudeX = isS
+        ? cfg.curveSharpness === 'gentle'
+          ? 11
+          : cfg.curveSharpness === 'sharp'
+            ? 21
+            : 16
+        : cfg.curveSharpness === 'gentle'
+          ? 14
+          : cfg.curveSharpness === 'sharp'
+            ? 30
+            : 22;
+      const recommendedSpeedKmh = Math.max(
+        25,
+        cfg.curveSharpness === 'sharp'
+          ? Math.min(zoneLimit, 35)
+          : cfg.curveSharpness === 'moderate'
+            ? Math.min(zoneLimit, 45)
+            : Math.min(zoneLimit, 55),
+      );
+      const curveSign = isS ? 'CURVE_S' : mod.kind === 'curve_left' ? 'CURVE_LEFT' : 'CURVE_RIGHT';
+
+      zones.push({
+        startZ: segStartZ,
+        endZ: segEndZ,
+        limitKmh: zoneLimit,
+        noOvertake: cfg.curveSharpness !== 'gentle' || isS,
+        zoneName: `Estação ${num} · ${stationTitle}`,
+        isUrban: false,
+      });
+
+      maybeAddCustomSpeedSign(false);
+      signs.push({
+        id: `${prefix}-curve-sign`,
+        type: curveSign,
+        z: curveStartZ + 14,
+        side: sideMode,
+        label: stationTitle,
+      });
+
+      curves.push({
+        id: `${prefix}-curve`,
+        startZ: curveStartZ,
+        endZ: curveEndZ,
+        kind: isS ? 's_right_left' : mod.kind === 'curve_left' ? 'sweep_left' : 'sweep_right',
+        amplitudeX,
+        recommendedSpeedKmh,
+        hasGuardrail: cfg.curveGuardrail,
+        label: stationTitle,
+      });
+
+      const focusZ = Math.round((curveStartZ + curveEndZ) / 2);
+      stations.push({
+        uid: mod.uid,
+        kind: mod.kind,
+        index: num,
+        title: stationTitle,
+        teachingGoal: stationGoal,
+        recommendedCamera: cfg.recommendedCamera,
+        approachZ: segStartZ + 14,
+        focusZ,
+        distanceM: Math.round(Math.abs(focusZ)),
+        spacingM: segLen,
+        speedLimitKmh: zoneLimit,
+        trafficLevel: cfg.trafficLevel,
+      });
     }
 
     cursorZ = segEndZ;
@@ -1150,6 +1293,7 @@ export function buildTeacherLessonRoute(
     lengthM: totalLengthM,
     finishZoneZ,
     trafficDensity: routeTrafficDensity,
+    curves,
     zones,
     signs,
     stops,

@@ -63,6 +63,16 @@ export interface ProceduralTexturePack {
   contactShadowMap: THREE.CanvasTexture;
   stopStencilMap: THREE.CanvasTexture;
   yieldTrianglesMap: THREE.CanvasTexture;
+  yieldSymbolMap: THREE.CanvasTexture;
+  arrowStraightMap: THREE.CanvasTexture;
+  arrowStraightRightMap: THREE.CanvasTexture;
+  arrowStraightLeftMap: THREE.CanvasTexture;
+  arrowDeviateLeftMap: THREE.CanvasTexture;
+  yellowBoxGridMap: THREE.CanvasTexture;
+  hatchedObliqueMap: THREE.CanvasTexture;
+  zigzagYellowMap: THREE.CanvasTexture;
+  cyclistCrossingMap: THREE.CanvasTexture;
+  speedStencilMaps: Record<number, THREE.CanvasTexture>;
   parkingStencilMap: THREE.CanvasTexture;
   buildingFacades: THREE.CanvasTexture[];
   buildingFacadeRoughness: THREE.CanvasTexture;
@@ -81,6 +91,10 @@ export interface ProceduralTexturePack {
   dashboardClusterMap: THREE.CanvasTexture;
   infotainmentScreenMap: THREE.CanvasTexture;
   grilleMeshMap: THREE.CanvasTexture;
+  mountainRockMap: THREE.CanvasTexture;
+  mountainRockBump: THREE.CanvasTexture;
+  mountainRockRoughness: THREE.CanvasTexture;
+  windshieldCrackMap: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -520,6 +534,174 @@ export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTe
   }
   const yieldTrianglesMap = track(finalizeColorTexture(ytCanvas, maxAnisotropy));
 
+  // 5c. M9a — Large Inverted Yield Triangle painted on asphalt ahead of M9 yield line
+  const [ysCanvas, ysCtx] = makeCanvas(512, 512);
+  ysCtx.clearRect(0, 0, 512, 512);
+  ysCtx.strokeStyle = '#f1f5f9';
+  ysCtx.lineWidth = 44;
+  ysCtx.lineJoin = 'miter';
+  ysCtx.beginPath();
+  ysCtx.moveTo(76, 48);
+  ysCtx.lineTo(436, 48);
+  ysCtx.lineTo(256, 464);
+  ysCtx.closePath();
+  ysCtx.stroke();
+  const yieldSymbolMap = track(finalizeColorTexture(ysCanvas, maxAnisotropy));
+
+  // 5d. M15a / M15d / M15e — Directional Lane Selection Arrows (Setas de Seleção)
+  const makeSelectionArrow = (mode: 'straight' | 'straight_right' | 'straight_left'): THREE.CanvasTexture => {
+    const [c, ctx] = makeCanvas(512, 512);
+    ctx.clearRect(0, 0, 512, 512);
+    ctx.fillStyle = '#f1f5f9';
+    // Main vertical shaft
+    ctx.fillRect(228, 160, 56, 326);
+    // Elongated top arrowhead (pointing forward along -Z)
+    ctx.beginPath();
+    ctx.moveTo(256, 22);
+    ctx.lineTo(348, 186);
+    ctx.lineTo(164, 186);
+    ctx.closePath();
+    ctx.fill();
+
+    if (mode === 'straight_right') {
+      // Side branch turning right (+X)
+      ctx.beginPath();
+      ctx.moveTo(268, 368);
+      ctx.quadraticCurveTo(295, 290, 382, 272);
+      ctx.lineTo(382, 226);
+      ctx.lineTo(486, 296);
+      ctx.lineTo(382, 366);
+      ctx.lineTo(382, 322);
+      ctx.quadraticCurveTo(324, 336, 284, 412);
+      ctx.closePath();
+      ctx.fill();
+    } else if (mode === 'straight_left') {
+      // Side branch turning left (-X)
+      ctx.beginPath();
+      ctx.moveTo(244, 368);
+      ctx.quadraticCurveTo(217, 290, 130, 272);
+      ctx.lineTo(130, 226);
+      ctx.lineTo(26, 296);
+      ctx.lineTo(130, 366);
+      ctx.lineTo(130, 322);
+      ctx.quadraticCurveTo(188, 336, 228, 412);
+      ctx.closePath();
+      ctx.fill();
+    }
+    return track(finalizeColorTexture(c, maxAnisotropy));
+  };
+  const arrowStraightMap = makeSelectionArrow('straight');
+  const arrowStraightRightMap = makeSelectionArrow('straight_right');
+  const arrowStraightLeftMap = makeSelectionArrow('straight_left');
+
+  // 5e. M16 — Curved Deviation Arrow (Seta de Desvio para a Esquerda)
+  const [devCanvas, devCtx] = makeCanvas(512, 512);
+  devCtx.clearRect(0, 0, 512, 512);
+  devCtx.fillStyle = '#f1f5f9';
+  devCtx.beginPath();
+  devCtx.moveTo(356, 482);
+  devCtx.quadraticCurveTo(358, 250, 174, 152);
+  devCtx.lineTo(208, 96);
+  devCtx.lineTo(48, 108);
+  devCtx.lineTo(134, 246);
+  devCtx.lineTo(156, 200);
+  devCtx.quadraticCurveTo(298, 280, 294, 482);
+  devCtx.closePath();
+  devCtx.fill();
+  const arrowDeviateLeftMap = track(finalizeColorTexture(devCanvas, maxAnisotropy));
+
+  // 5f. M17b — Yellow Box Junction Grid ("Grelha Amarela" — Cruzamento Facilmente Congestionável)
+  const [ybCanvas, ybCtx] = makeCanvas(512, 512);
+  ybCtx.clearRect(0, 0, 512, 512);
+  ybCtx.strokeStyle = '#facc15';
+  ybCtx.lineWidth = 18;
+  ybCtx.strokeRect(14, 14, 484, 484);
+  ybCtx.save();
+  ybCtx.beginPath();
+  ybCtx.rect(18, 18, 476, 476);
+  ybCtx.clip();
+  ybCtx.lineWidth = 14;
+  for (let off = -512; off <= 1024; off += 92) {
+    ybCtx.beginPath();
+    ybCtx.moveTo(off, 0);
+    ybCtx.lineTo(off + 512, 512);
+    ybCtx.stroke();
+
+    ybCtx.beginPath();
+    ybCtx.moveTo(off + 512, 0);
+    ybCtx.lineTo(off, 512);
+    ybCtx.stroke();
+  }
+  ybCtx.restore();
+  const yellowBoxGridMap = track(finalizeColorTexture(ybCanvas, maxAnisotropy));
+
+  // 5g. M17a — Raias Oblíquas Delimitadas por Linha Contínua (Forbidden Hatched Island)
+  const [hoCanvas, hoCtx] = makeCanvas(256, 512);
+  hoCtx.clearRect(0, 0, 256, 512);
+  hoCtx.strokeStyle = '#f1f5f9';
+  hoCtx.lineWidth = 16;
+  hoCtx.strokeRect(12, 12, 232, 488);
+  hoCtx.save();
+  hoCtx.beginPath();
+  hoCtx.rect(14, 14, 228, 484);
+  hoCtx.clip();
+  hoCtx.lineWidth = 22;
+  for (let y = -256; y <= 768; y += 64) {
+    hoCtx.beginPath();
+    hoCtx.moveTo(0, y);
+    hoCtx.lineTo(256, y + 185);
+    hoCtx.stroke();
+  }
+  hoCtx.restore();
+  const hatchedObliqueMap = track(finalizeColorTexture(hoCanvas, maxAnisotropy));
+
+  // 5h. M14 — Linha Amarela em Ziguezague (Proibição de Estacionar)
+  const [zzCanvas, zzCtx] = makeCanvas(256, 512);
+  zzCtx.clearRect(0, 0, 256, 512);
+  zzCtx.strokeStyle = '#facc15';
+  zzCtx.lineWidth = 22;
+  zzCtx.lineJoin = 'miter';
+  zzCtx.lineCap = 'square';
+  zzCtx.beginPath();
+  const zzSteps = 8;
+  for (let i = 0; i <= zzSteps; i++) {
+    const y = (i / zzSteps) * 512;
+    const x = i % 2 === 0 ? 48 : 208;
+    if (i === 0) zzCtx.moveTo(x, y);
+    else zzCtx.lineTo(x, y);
+  }
+  zzCtx.stroke();
+  const zigzagYellowMap = track(finalizeColorTexture(zzCanvas, maxAnisotropy));
+  zigzagYellowMap.wrapS = THREE.ClampToEdgeWrapping;
+  zigzagYellowMap.wrapT = THREE.RepeatWrapping;
+
+  // 5i. M10 — Passagem para Velocípedes (Parallel Square Blocks)
+  const [cyCanvas, cyCtx] = makeCanvas(512, 128);
+  cyCtx.clearRect(0, 0, 512, 128);
+  cyCtx.fillStyle = '#f1f5f9';
+  for (let x = 14; x < 498; x += 64) {
+    cyCtx.fillRect(x, 12, 34, 34);
+    cyCtx.fillRect(x, 82, 34, 34);
+  }
+  const cyclistCrossingMap = track(finalizeColorTexture(cyCanvas, maxAnisotropy));
+
+  // 5j. Painted Asphalt Speed-Limit Stencils (30, 40, 50, 60, 80, 90, 100, 120)
+  const speedStencilMaps: Record<number, THREE.CanvasTexture> = {};
+  for (const spd of [30, 40, 50, 60, 80, 90, 100, 120]) {
+    const [spCanvas, spCtx] = makeCanvas(256, 512);
+    spCtx.clearRect(0, 0, 256, 512);
+    spCtx.save();
+    spCtx.translate(128, 256);
+    spCtx.scale(0.92, 1.82);
+    spCtx.fillStyle = 'rgba(241, 245, 249, 0.94)';
+    spCtx.font = 'bold 126px "Chakra Petch", sans-serif';
+    spCtx.textAlign = 'center';
+    spCtx.textBaseline = 'middle';
+    spCtx.fillText(String(spd), 0, 0);
+    spCtx.restore();
+    speedStencilMaps[spd] = track(finalizeColorTexture(spCanvas, maxAnisotropy));
+  }
+
   // 6. Road asphalt "P / META" bay stencil
   const [pkCanvas, pkCtx] = makeCanvas(512, 512);
   pkCtx.clearRect(0, 0, 512, 512);
@@ -840,6 +1022,9 @@ export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTe
     'CROSSROAD',
     'T_JUNCTION_RIGHT',
     'T_JUNCTION_LEFT',
+    'CURVE_RIGHT',
+    'CURVE_LEFT',
+    'CURVE_S',
     'NO_HORN',
     'MANDATORY_LIGHTS',
     'NO_STOP_PARK',
@@ -859,6 +1044,173 @@ export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTe
   const infotainmentScreenMap = track(createInfotainmentScreenTexture(maxAnisotropy));
   const grilleMeshMap = track(createGrilleMeshTexture(maxAnisotropy));
 
+  // 10. Photorealistic Mountain Rock Strata, Erosion Gullies & Cliff Roughness/Bump Maps (512x512 seamless)
+  const [mrCanvas, mrCtx] = makeCanvas(512, 512);
+  const [mrbCanvas, mrbCtx] = makeCanvas(512, 512);
+  const [mrrCanvas, mrrCtx] = makeCanvas(512, 512);
+  mrCtx.fillStyle = '#a8a298';
+  mrCtx.fillRect(0, 0, 512, 512);
+  mrbCtx.fillStyle = '#808080';
+  mrbCtx.fillRect(0, 0, 512, 512);
+  mrrCtx.fillStyle = '#e0e0e0';
+  mrrCtx.fillRect(0, 0, 512, 512);
+
+  // Horizontal sedimentary / volcanic basalt rock strata bands (tileable vertically & horizontally)
+  for (let band = 0; band < 48; band++) {
+    const by = (band / 48) * 512;
+    const bh = 6 + rand() * 14;
+    const shade = 132 + Math.floor(rand() * 58);
+    const warm = Math.floor((rand() - 0.38) * 18);
+    mrCtx.fillStyle = `rgba(${shade + warm},${shade},${shade - Math.round(warm * 0.7)},0.48)`;
+    mrbCtx.fillStyle = `rgba(${shade},${shade},${shade},0.55)`;
+    mrCtx.beginPath();
+    mrbCtx.beginPath();
+    mrCtx.moveTo(0, by);
+    mrbCtx.moveTo(0, by);
+    for (let x = 0; x <= 512; x += 32) {
+      const wave =
+        Math.sin((x / 512) * Math.PI * 4 + band * 0.7) * 5.5 +
+        Math.cos((x / 512) * Math.PI * 8 - band * 1.3) * 2.5;
+      mrCtx.lineTo(x, by + wave);
+      mrbCtx.lineTo(x, by + wave);
+    }
+    mrCtx.lineTo(512, by + bh);
+    mrCtx.lineTo(0, by + bh);
+    mrCtx.closePath();
+    mrCtx.fill();
+    mrbCtx.lineTo(512, by + bh);
+    mrbCtx.lineTo(0, by + bh);
+    mrbCtx.closePath();
+    mrbCtx.fill();
+  }
+
+  // Craggy rock facets, boulder outcrops, and shadowed cliff fissures
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const rx = 5 + rand() * 24;
+    const ry = 3 + rand() * 11;
+    const bright = rand() > 0.48;
+    const alpha = 0.08 + rand() * 0.16;
+    mrCtx.fillStyle = bright
+      ? `rgba(222,216,204,${alpha})`
+      : `rgba(54,48,44,${alpha * 1.15})`;
+    mrbCtx.fillStyle = bright
+      ? `rgba(235,235,235,${alpha * 1.35})`
+      : `rgba(32,32,32,${alpha * 1.45})`;
+    mrrCtx.fillStyle = bright ? 'rgba(210,210,210,0.22)' : 'rgba(248,248,248,0.28)';
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        if (x + ox + rx < 0 || x + ox - rx > 512 || y + oy + ry < 0 || y + oy - ry > 512) continue;
+        mrCtx.beginPath();
+        mrCtx.ellipse(x + ox, y + oy, rx, ry, (rand() - 0.5) * 0.45, 0, Math.PI * 2);
+        mrCtx.fill();
+        mrbCtx.beginPath();
+        mrbCtx.ellipse(x + ox, y + oy, rx, ry, (rand() - 0.5) * 0.45, 0, Math.PI * 2);
+        mrbCtx.fill();
+        mrrCtx.fillRect(x + ox - rx * 0.5, y + oy - ry * 0.5, rx, ry);
+      }
+    }
+  }
+
+  // Deep diagonal rock crevices & rainfall erosion channels
+  for (let c = 0; c < 72; c++) {
+    let cx = rand() * 512;
+    let cy = rand() * 512;
+    const steps = 10 + Math.floor(rand() * 14);
+    const dark = rand() > 0.25;
+    mrCtx.strokeStyle = dark ? 'rgba(34,30,28,0.38)' : 'rgba(232,226,214,0.24)';
+    mrCtx.lineWidth = 1.1 + rand() * 2.4;
+    mrbCtx.strokeStyle = dark ? 'rgba(16,16,16,0.62)' : 'rgba(245,245,245,0.4)';
+    mrbCtx.lineWidth = mrCtx.lineWidth + 0.8;
+    mrCtx.beginPath();
+    mrbCtx.beginPath();
+    mrCtx.moveTo(cx, cy);
+    mrbCtx.moveTo(cx, cy);
+    for (let s = 0; s < steps; s++) {
+      cx += (rand() - 0.5) * 26;
+      cy += 6 + rand() * 14;
+      mrCtx.lineTo(cx, cy);
+      mrbCtx.lineTo(cx, cy);
+    }
+    mrCtx.stroke();
+    mrbCtx.stroke();
+  }
+
+  // Fine mineral granite grain & scree speckles
+  for (let i = 0; i < 9500; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const sz = 1 + rand() * 2.2;
+    const l = rand() > 0.5 ? 236 : 42;
+    mrCtx.fillStyle = `rgba(${l},${l - 4},${l - 8},0.13)`;
+    mrCtx.fillRect(x, y, sz, sz);
+    mrbCtx.fillStyle = `rgba(${l},${l},${l},0.18)`;
+    mrbCtx.fillRect(x, y, sz, sz);
+  }
+
+  const mountainRockMap = track(finalizeColorTexture(mrCanvas, maxAnisotropy, 7, 7));
+  const mountainRockBump = track(finalizeDataTexture(mrbCanvas, maxAnisotropy, 7, 7));
+  const mountainRockRoughness = track(finalizeDataTexture(mrrCanvas, maxAnisotropy, 7, 7));
+
+  // 11. Procedural Laminated Safety-Glass Spiderweb Windshield Crack Overlay (512x512 transparent sRGB)
+  const [wcCanvas, wcCtx] = makeCanvas(512, 512);
+  wcCtx.clearRect(0, 0, 512, 512);
+  const drawImpactWeb = (ix: number, iy: number, radius: number, rays: number) => {
+    // Milky pulverized glass center
+    const core = wcCtx.createRadialGradient(ix, iy, 2, ix, iy, radius * 0.24);
+    core.addColorStop(0, 'rgba(245,250,255,0.92)');
+    core.addColorStop(0.55, 'rgba(215,232,248,0.48)');
+    core.addColorStop(1, 'rgba(215,232,248,0)');
+    wcCtx.fillStyle = core;
+    wcCtx.beginPath();
+    wcCtx.arc(ix, iy, radius * 0.24, 0, Math.PI * 2);
+    wcCtx.fill();
+
+    // Jagged radial fractures
+    const rayAngles: number[] = [];
+    for (let r = 0; r < rays; r++) {
+      const ang = (r / rays) * Math.PI * 2 + (rand() - 0.5) * 0.26;
+      rayAngles.push(ang);
+      const len = radius * (0.52 + rand() * 0.56);
+      wcCtx.strokeStyle = 'rgba(240,248,255,0.88)';
+      wcCtx.lineWidth = 1.4 + rand() * 1.4;
+      wcCtx.beginPath();
+      wcCtx.moveTo(ix, iy);
+      let px = ix;
+      let py = iy;
+      const segs = 6;
+      for (let s = 1; s <= segs; s++) {
+        const frac = s / segs;
+        const jitter = (rand() - 0.5) * 14 * frac;
+        px = ix + Math.cos(ang) * len * frac - Math.sin(ang) * jitter;
+        py = iy + Math.sin(ang) * len * frac + Math.cos(ang) * jitter;
+        wcCtx.lineTo(px, py);
+      }
+      wcCtx.stroke();
+    }
+
+    // Concentric spiderweb fracture rings
+    for (let ring = 1; ring <= 5; ring++) {
+      const rr = (ring / 5) * radius * 0.68;
+      wcCtx.strokeStyle = `rgba(225,240,255,${0.75 - ring * 0.1})`;
+      wcCtx.lineWidth = Math.max(0.8, 1.8 - ring * 0.2);
+      wcCtx.beginPath();
+      rayAngles.forEach((ang, idx) => {
+        const rVar = rr * (0.86 + rand() * 0.28);
+        const rx = ix + Math.cos(ang) * rVar;
+        const ry = iy + Math.sin(ang) * rVar;
+        if (idx === 0) wcCtx.moveTo(rx, ry);
+        else wcCtx.lineTo(rx, ry);
+      });
+      wcCtx.closePath();
+      wcCtx.stroke();
+    }
+  };
+  drawImpactWeb(215, 295, 195, 18);
+  drawImpactWeb(345, 235, 130, 12);
+  const windshieldCrackMap = track(finalizeColorTexture(wcCanvas, maxAnisotropy, 1, 1));
+
   return {
     asphaltMap,
     asphaltRoughness,
@@ -877,6 +1229,16 @@ export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTe
     contactShadowMap,
     stopStencilMap,
     yieldTrianglesMap,
+    yieldSymbolMap,
+    arrowStraightMap,
+    arrowStraightRightMap,
+    arrowStraightLeftMap,
+    arrowDeviateLeftMap,
+    yellowBoxGridMap,
+    hatchedObliqueMap,
+    zigzagYellowMap,
+    cyclistCrossingMap,
+    speedStencilMaps,
     parkingStencilMap,
     buildingFacades,
     buildingFacadeRoughness,
@@ -895,6 +1257,10 @@ export function createProceduralTexturePack(maxAnisotropy: number): ProceduralTe
     dashboardClusterMap,
     infotainmentScreenMap,
     grilleMeshMap,
+    mountainRockMap,
+    mountainRockBump,
+    mountainRockRoughness,
+    windshieldCrackMap,
     dispose: () => {
       for (const tex of allTextures) {
         tex.dispose();
@@ -1431,6 +1797,76 @@ function createSignTexture(type: SignType, maxAnisotropy: number): THREE.CanvasT
         c.fillRect(242, 178, 54, 224);
         // Side branch joining from the left
         c.fillRect(134, 268, 122, 46);
+      });
+      break;
+    }
+
+    case 'CURVE_RIGHT': {
+      drawWarningTriangle(ctx, '#f8fafc', (c) => {
+        c.strokeStyle = '#111827';
+        c.lineWidth = 44;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        c.moveTo(222, 404);
+        c.lineTo(222, 310);
+        c.quadraticCurveTo(222, 240, 294, 222);
+        c.lineTo(318, 214);
+        c.stroke();
+        // Crisp directional arrowhead
+        c.fillStyle = '#111827';
+        c.beginPath();
+        c.moveTo(356, 204);
+        c.lineTo(286, 176);
+        c.lineTo(298, 250);
+        c.closePath();
+        c.fill();
+      });
+      break;
+    }
+
+    case 'CURVE_LEFT': {
+      drawWarningTriangle(ctx, '#f8fafc', (c) => {
+        c.strokeStyle = '#111827';
+        c.lineWidth = 44;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        c.moveTo(290, 404);
+        c.lineTo(290, 310);
+        c.quadraticCurveTo(290, 240, 218, 222);
+        c.lineTo(194, 214);
+        c.stroke();
+        c.fillStyle = '#111827';
+        c.beginPath();
+        c.moveTo(156, 204);
+        c.lineTo(226, 176);
+        c.lineTo(214, 250);
+        c.closePath();
+        c.fill();
+      });
+      break;
+    }
+
+    case 'CURVE_S': {
+      drawWarningTriangle(ctx, '#f8fafc', (c) => {
+        c.strokeStyle = '#111827';
+        c.lineWidth = 38;
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        c.beginPath();
+        c.moveTo(212, 408);
+        c.lineTo(212, 344);
+        c.bezierCurveTo(212, 304, 304, 306, 304, 264);
+        c.bezierCurveTo(304, 228, 232, 228, 232, 196);
+        c.stroke();
+        c.fillStyle = '#111827';
+        c.beginPath();
+        c.moveTo(232, 152);
+        c.lineTo(192, 214);
+        c.lineTo(272, 214);
+        c.closePath();
+        c.fill();
       });
       break;
     }
